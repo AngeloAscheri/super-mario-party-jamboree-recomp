@@ -1,0 +1,3 @@
+#version 450
+#define DST_FORMAT rgba16f
+#include "fxaa_common.glsl"
