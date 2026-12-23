@@ -134,7 +134,8 @@ struct ResolvedTexture {
     VkSampler vk_sampler = VK_NULL_HANDLE;  // sampler_for(sampler, shadow) when the handle cache has it
 };
 struct DrawTextures {
-    TexBindings bindings;  // the set 2 bindings of the program's stages
+    TexBindings bindings;  // the set 2 bindings of the program's stages, an array's once per element
+    std::vector<uint32_t> elements;  // 0 but for those
     std::vector<uint64_t> handles;
     std::vector<ResolvedTexture> resolved;
 };

@@ -1,0 +1,55 @@
+# Super Mario Party Jamboree: what the game is made of
+
+Measured on the update 2.3.0 (v458752). The other files in this folder came with the base this port started from and describe
+Super Mario Bros. Wonder: they explain why the runtime does what it does, not this game.
+
+## Engine and modules
+
+Bezel Engine 2 with Lua 5.4, NintendoSDK 17.5.9, PhysX, and NVN for the graphics. `main`, `sdk` and `subsdk0`, plus 139
+NROs in `nro/NX_Release/` that the game loads with `nn::ro`: boards (`bd01`...), minigames (`mg0122`...), menus
+(`menu00`...), maps (`sd00`...). Loading one runs its constructors; unloading it runs its destructors.
+
+## Shaders
+
+14,497 distinct ones, inside the archives' assets (`Archive/*.nx.bea`; `tools/maxwell/extract_bezel_shaders.py`) and in
+`main` (`exefs_shaders.py`). They read their textures' handles from uniform blocks far more often than from NVN's
+bindings.
+
+### Compute and drawing without a rasterizer
+
+- Key shapes (faces) are blended by drawing a point per vertex with the rasterizer discarding everything: the vertex
+  shader writes the result to a storage buffer the mesh is then drawn from (`vertex_stores_draw`, `nvn_draw.cpp`).
+- Instanced meshes (the spaces of a board, plants) are culled by compute, which writes the arguments of
+  `DrawElementsIndirect`. Each level of detail has a base instance (0, 128, 256) that the shader reads from the driver's
+  constants, `c[0]+0x644`; it is replaced by Vulkan's own (`base_instance_loads`, `nvn_spirv_patch.cpp`).
+
+### Arrays of textures
+
+The lights of a scene are arrays of 32 structs in a uniform block, each with the handle of its texture. A shader picks
+one with a computed index. There are four such arrays:
+
+| Handle of element i | Texture | Shaders |
+|---|---|---|
+| `c[10] + 9328 + i * 112` | 2D array, depth compare (2D in 2 shaders) | 228 |
+| `c[10] + 12944 + i * 128` | cube | 2 |
+| `c[12] + 160 + i * 192` | cube | 1,056 |
+| `c[12] + 6416 + i * 304` | 2D | 1,056 |
+
+The translator cannot know the length of such an array, so it guesses 32 and indexes it with the handle's address / 8:
+beyond the first 256 bytes of the block, that is always the last element. `index_texture_arrays`
+(`nvn_spirv_arrays.cpp`) works out the base and the stride from the SPIR-V and makes the index `i`, and each draw writes
+the 32 textures. `tests/shader_cache_test.cpp` checks that every array of every shader is understood.
+
+### Depth
+
+A pass that draws with an EQUAL depth test after a depth prepass needs an exact test (grass, bushes): the positions are
+`Invariant`, so it works on desktop GPUs. `NX_EQUAL_EXACT=0` relaxes it, as the base did for Metal.
+
+## Not done
+
+- Tessellation: 5 shaders (4 evaluation, 1 control) have no stage in the runtime.
+- One shader takes a handle from anywhere (the whole texture pool as an array); it gets a dummy texture.
+- Two shaders take a handle that is not in a uniform block, and two have an indirect branch whose targets the translator
+  did not find, so they may compute something else. The five are listed in `tests/shader_cache_test.cpp`.
+- NVN calls seen and not implemented: `ClearBuffer`, `CopyBufferToTexture`, `DiscardDepthStencil`, `FenceSync`,
+  `SetConservativeRasterEnable`.

@@ -361,7 +361,7 @@ void init() {
     }
     if (const char* e = std::getenv("NX_INPUT_RECORD"); e && *e && std::strcmp(e, "1") != 0) {
         g_rec.f = fopen_utf8(e, "w");
-        if (g_rec.f) std::fprintf(g_rec.f, "# SuperWonders input recording: game frames (docs/PLAY-TOOLS.md)\n"), log("play: recording input to %s", e);
+        if (g_rec.f) std::fprintf(g_rec.f, "# Jamboree Recomp input recording: game frames (docs/PLAY-TOOLS.md)\n"), log("play: recording input to %s", e);
     }
     if (const char* e = std::getenv("NX_PLAY_SHOTS"); e && *e) {
         for (const std::string& item : split(e, ',')) {
@@ -448,17 +448,15 @@ void bot_pad(PadState& p, int64_t fr) {
 }
 std::atomic<uint64_t> g_player{0};      // the object, found by the search thread
 // Where it was last: the heap is laid out the same in every run, so a new scene's player object is usually at the same
-// address. Checked every frame (one read) before a search is asked for. Starts at the course 1-1 address.
-uint64_t g_last_player = 0x503a5c23d8;
+// address. Checked every frame (one read) before a search is asked for.
+uint64_t g_last_player = 0;
 bool g_go_armed = false;  // after a course start, until the player first moves (the "go" event)
 std::atomic<bool> g_search_wanted{false};
 std::atomic<uint64_t> g_searches{0};
 
 Layout layout() {
-    // Built in, for Wonder 1.0.0 (found with tools/play/routes/scan-player.frames, docs/PLAY-TOOLS.md): the course
-    // player object has the vtable main+0x96e400 (one live object; player 2's slot is another class) and its
-    // position (x, y, z; blocks, y up) at +0xc00.
-    Layout l{kModuleBase + 0x96e400, 0xc00, 0};
+    // Nothing built in for this game: vt, pos and vel come from NX_PROBE_PLAYER; without them the probe stays off.
+    Layout l{0, 0, 0};
     if (const char* e = std::getenv("NX_PROBE_PLAYER")) {
         for (const std::string& kv : split(e, ',')) {
             size_t eq = kv.find('=');

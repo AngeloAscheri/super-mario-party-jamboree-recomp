@@ -1,6 +1,7 @@
 # Runtime (phase 2)
 
-The runtime turns the recompiled modules into a Windows program. Nothing is emulated at the CPU level: it plays
+The runtime turns the recompiled modules into a PC program. (Written for the base this port started from, which ran Hades
+and Super Mario Bros. Wonder; [nvn/JAMBOREE.md](nvn/JAMBOREE.md) has what is particular to this game.) Nothing is emulated at the CPU level: it plays
 the part of rtld (loading and linking) and of a small Horizon kernel, and replaces system services.
 
 ## Games

@@ -112,7 +112,7 @@ constexpr const char* kLanguageNames[] = {"English", "Italiano", "Deutsch", "Fra
 constexpr const char* kGameLanguageNames[] = {
     "English", "Italiano", "Deutsch", "Français", "Português (Brasil)", "Español", "한국어", "日本語",
     "Nederlands", "Русский", "Simplified Chinese", "Traditional Chinese",
-    "Português", "Español (Latinoamérica)", "Français (Canada)", "English (UK)", "Thai", "Polski",
+    "Português", "Español (Latinoamérica)", "Français (Canada)", "English (UK)",
 };
 constexpr int kInternalOrder[10] = {0, 9, 8, 7, 1, 2, 3, 4, 5, 6};
 constexpr const char* kInternal[13][10] = {
@@ -1441,8 +1441,7 @@ void audio(MenuContext& c, const Labels& l) {
         settings_changed(true);
     rows::indent(-1);
     rows::section(l.game_language);
-    const int game_lang_count = overlay::game_version() == "1.2.1" ? int(std::size(kGameLanguageNames)) : 16;
-    if (rows::choice(l.game_language, &s.game_language, kGameLanguageNames, game_lang_count,
+    if (rows::choice(l.game_language, &s.game_language, kGameLanguageNames, int(std::size(kGameLanguageNames)),
                      kDefaults.game_language, translated_desc(desc::game_language, lang)))
         settings_changed(true), ui::notify(l.game_language_restart);
     rows::section(kExtraUiText[lang].reset_sec);

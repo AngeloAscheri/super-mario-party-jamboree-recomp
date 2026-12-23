@@ -54,7 +54,7 @@ constexpr const wchar_t* kLanguageNames[] = {L"English", L"Italiano", L"Deutsch"
 constexpr const wchar_t* kGameLanguageNames[] = {
     L"English", L"Italiano", L"Deutsch", L"Français", L"Português (Brasil)", L"Español", L"한국어", L"日本語",
     L"Nederlands", L"Русский", L"Simplified Chinese", L"Traditional Chinese",
-    L"Português", L"Español (Latinoamérica)", L"Français (Canada)", L"English (UK)", L"Thai", L"Polski"};
+    L"Português", L"Español (Latinoamérica)", L"Français (Canada)", L"English (UK)"};
 constexpr int kGameLanguageItemHeight = 20;
 constexpr int kFrameCaps[] = {30, 60, 90, 120, 144, 240};
 
@@ -418,7 +418,7 @@ void paint_system(HDC dc) {
                             installed_gb, recommended);
     else wcscpy_s(guidance, L"System RAM could not be detected. Leave several GB for Windows and other apps.");
     paint_paragraph(dc, guidance, RECT{48, 232, 510, 302}, RGB(170, 187, 210), 14);
-    paint_paragraph(dc, L"When usage passes this threshold, Wonder asks Vulkan to release its unused reusable-image cache and keeps running. This is not a hard cap and cannot free textures the game is actively using. It is not a direct GPU VRAM limit.",
+    paint_paragraph(dc, L"When usage passes this threshold, the program asks Vulkan to release its unused reusable-image cache and keeps running. This is not a hard cap and cannot free textures the game is actively using. It is not a direct GPU VRAM limit.",
                     RECT{48, 306, 510, 382}, RGB(145, 162, 187), 13);
     rounded(dc, RECT{44, 397, 516, 443}, g_state.low_vram_profile ? RGB(43, 70, 105) : RGB(35, 43, 61),
             g_state.low_vram_profile ? RGB(102, 174, 255) : RGB(68, 81, 105));
@@ -754,7 +754,7 @@ void pc_menu_init(HWND owner, const PcMenuState& state, PcMenuApply apply) {
     wc.lpfnWndProc = menu_proc;
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32649));  // IDC_HAND
-    wc.lpszClassName = L"WonderRecompQuickSettings";
+    wc.lpszClassName = L"SmpRecompQuickSettings";
     RegisterClassW(&wc);
     g_menu = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, wc.lpszClassName, L"Quick Settings", WS_POPUP,
                              0, 0, kWidth, kHeight, owner, nullptr, wc.hInstance, nullptr);

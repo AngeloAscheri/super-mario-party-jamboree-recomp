@@ -1,4 +1,4 @@
-// Game version and compatibility detection for Super Mario Bros. Wonder ExeFS, RomFS, and output folders.
+// Game version and compatibility detection for Super Mario Party Jamboree ExeFS, RomFS, and output folders.
 #include "launcher/game_version.h"
 
 #include <algorithm>
@@ -15,23 +15,24 @@ namespace fs = std::filesystem;
 namespace nx::launcher {
 namespace {
 
-constexpr uint64_t kWonderProgramId = 0x010015100B514000ull;
-constexpr uintmax_t kMain100FlatSize = 0x359cc28ull;
-constexpr uintmax_t kMain121FlatSize = 0x3728df8ull;
+constexpr uint64_t kProgramId = 0x0100965017338000ull;
+constexpr const char* kSupported = "2.3.0";  // (the update v458752)
 
 struct KnownExefsBuild {
-    const char* id;
+    const char* id;  // main's build id
     const char* version;
-    int expected_romfs_product;
     bool compatible;
 };
 
 constexpr KnownExefsBuild kKnownBuilds[] = {
-    {"CD6E42AEE7934F4D8393CD43893AE25EDC83D338", "1.0.0", 100, true},
-    {"FF773E90972D544EB79406EAA65396D53C43EFB9", "1.2.1", 120, true},
-    {"F91868B88F60D3D5", "1.0.1", 101, false},
-    {"B37398A1B68747B7", "1.2.0", 120, false},
+    {"D70CE1726C979E45ED4200E9C2B23B2A258FDC18", kSupported, true},
+    {"0451231F26F181157CEC81B4385B5ED1B1B259FF", "1.0.0", false},
 };
+
+// A module of the RomFS (nro/NX_Release/mgInst.nro), by its build id: the RomFS carries code, so one from another
+// version doesn't work with this main.
+constexpr const char* kRomfsModule = "mgInst.nro";
+constexpr const char* kRomfsModuleId = "A4CC4D6F7DEE6F839B3FBE2BE1E430959A914239";
 
 bool is_file(const fs::path& p) {
     std::error_code ec;
@@ -59,11 +60,12 @@ std::string hex_u64_upper(uint64_t v) {
     return std::string(buf);
 }
 
-bool read_nso_header(const fs::path& p, std::array<uint8_t, 0x60>& hdr) {
+// The first bytes of an NSO (magic at 0) or an NRO (magic at 0x10); both keep the build id at 0x40.
+bool read_header(const fs::path& p, const char* magic, size_t at, std::array<uint8_t, 0x60>& hdr) {
     std::ifstream f(p, std::ios::binary);
     if (!f) return false;
     f.read(reinterpret_cast<char*>(hdr.data()), std::streamsize(hdr.size()));
-    return f.gcount() == std::streamsize(hdr.size()) && std::memcmp(hdr.data(), "NSO0", 4) == 0;
+    return f.gcount() == std::streamsize(hdr.size()) && std::memcmp(hdr.data() + at, magic, 4) == 0;
 }
 
 bool read_npdm_program_id(const fs::path& npdm, uint64_t& out_pid) {
@@ -83,25 +85,6 @@ bool read_npdm_program_id(const fs::path& npdm, uint64_t& out_pid) {
         }
     }
     return false;
-}
-
-bool parse_product_rstb_version(const std::string& filename, int& out_ver) {
-    constexpr const char* kPrefix = "ResourceSizeTable.Product.";
-    constexpr const char* kSuffix = ".rsizetable.zs";
-    const size_t p_len = std::strlen(kPrefix);
-    const size_t s_len = std::strlen(kSuffix);
-    if (filename.size() <= p_len + s_len) return false;
-    if (filename.compare(0, p_len, kPrefix) != 0) return false;
-    if (filename.compare(filename.size() - s_len, s_len, kSuffix) != 0) return false;
-    const std::string digits = filename.substr(p_len, filename.size() - p_len - s_len);
-    if (digits.empty()) return false;
-    int val = 0;
-    for (char c : digits) {
-        if (!std::isdigit(static_cast<unsigned char>(c))) return false;
-        val = val * 10 + (c - '0');
-    }
-    out_ver = val;
-    return true;
 }
 
 std::string read_key(const fs::path& p, const char* key) {
@@ -144,7 +127,7 @@ ExefsInfo inspect_exefs(const fs::path& dir) {
         return info;
     }
     std::array<uint8_t, 0x60> main_hdr{}, sdk_hdr{};
-    if (!read_nso_header(main_path, main_hdr) || !read_nso_header(sdk_path, sdk_hdr)) {
+    if (!read_header(main_path, "NSO0", 0, main_hdr) || !read_header(sdk_path, "NSO0", 0, sdk_hdr)) {
         info.summary = "Invalid NSO header (expected NSO0)";
         return info;
     }
@@ -154,30 +137,23 @@ ExefsInfo inspect_exefs(const fs::path& dir) {
     uint64_t pid = 0;
     if (read_npdm_program_id(dir / "main.npdm", pid)) {
         info.program_id = hex_u64_upper(pid);
-        if (pid != kWonderProgramId) {
+        if (pid != kProgramId) {
             info.wrong_game = true;
-            info.summary = "Wrong game (Title ID " + info.program_id + ", expected 010015100B514000)";
+            info.summary = "Wrong game (Title ID " + info.program_id + ", expected " + hex_u64_upper(kProgramId) + ")";
             return info;
         }
     }
 
     for (const KnownExefsBuild& b : kKnownBuilds) {
-        const size_t blen = std::strlen(b.id);
-        const bool match = blen == info.build_id.size()
-                               ? (info.build_id == b.id)
-                               : (info.build_id.compare(0, blen, b.id) == 0);
-        if (match) {
-            info.version = b.version;
-            info.expected_romfs_product = b.expected_romfs_product;
-            info.compatible = b.compatible;
-            info.summary = b.compatible
-                               ? (info.version + " (Compatible)")
-                               : (info.version + " (Not compatible - supported: 1.0.0, 1.2.1)");
-            return info;
-        }
+        if (info.build_id != b.id) continue;
+        info.version = b.version;
+        info.compatible = b.compatible;
+        info.summary = b.compatible ? info.version + " (Compatible)"
+                                    : info.version + " (Not compatible - supported: " + kSupported + ")";
+        return info;
     }
 
-    info.summary = "Unknown version (Build ID " + info.build_id.substr(0, 16) + " - supported: 1.0.0, 1.2.1)";
+    info.summary = "Unknown version (Build ID " + info.build_id.substr(0, 16) + " - supported: " + kSupported + ")";
     return info;
 }
 
@@ -192,52 +168,21 @@ RomfsInfo inspect_romfs(const fs::path& dir) {
         info.summary = "Folder not found";
         return info;
     }
-    const fs::path shader_dir = dir / "Shader";
-    bool has_shader_zs = false;
-    std::error_code ec;
-    if (is_dir(shader_dir)) {
-        for (auto& e : fs::directory_iterator(shader_dir, fs::directory_options::skip_permission_denied, ec)) {
-            if (!e.is_regular_file(ec)) continue;
-            if (e.path().extension() == ".zs") {
-                has_shader_zs = true;
-                break;
-            }
-        }
-    }
-    if (!has_shader_zs) {
-        info.summary = "Not a Wonder RomFS (no Shader/*.zs)";
+    if (!is_dir(dir / "Archive") || !is_file(dir / "ac.nx.archiveconfig")) {
+        info.summary = "Not this game's RomFS (no Archive folder)";
         return info;
     }
-
-    int best_product = -1;
-    const fs::path res_dir = dir / "System" / "Resource";
-    if (is_dir(res_dir)) {
-        for (auto& e : fs::directory_iterator(res_dir, fs::directory_options::skip_permission_denied, ec)) {
-            if (!e.is_regular_file(ec)) continue;
-            int v = -1;
-            if (parse_product_rstb_version(str_u8(e.path().filename()), v)) best_product = std::max(best_product, v);
-        }
-    }
-    if (best_product < 0) {
-        info.summary = "Missing ResourceSizeTable.Product.*.rsizetable.zs";
+    std::array<uint8_t, 0x60> hdr{};
+    if (!read_header(dir / "nro" / "NX_Release" / kRomfsModule, "NRO0", 0x10, hdr)) {
+        info.summary = std::string("Incomplete RomFS (no nro/NX_Release/") + kRomfsModule + ")";
         return info;
     }
-
     info.valid = true;
-    info.product = best_product;
-    if (best_product == 100) {
-        info.compatible = true;
-        info.version_label = "1.0.0";
-        info.summary = "1.0.0 (Product.100)";
-    } else if (best_product == 120) {
-        info.compatible = true;
-        info.version_label = "1.2.0 / 1.2.1";
-        info.summary = "1.2.0 / 1.2.1 (Product.120)";
-    } else {
-        info.compatible = false;
-        info.version_label = "Product." + std::to_string(best_product);
-        info.summary = info.version_label + " (Not compatible)";
-    }
+    info.compatible = to_hex_upper(hdr.data() + 0x40, 20) == kRomfsModuleId;
+    info.version_label = info.compatible ? kSupported : "another version";
+    info.summary = info.compatible ? info.version_label + " (Compatible)"
+                                   : std::string("From another version of the game (supported: ") + kSupported +
+                                         ", the base game's RomFS with the update applied)";
     return info;
 }
 
@@ -247,7 +192,7 @@ PairInfo evaluate_pair(const ExefsInfo& ex, const RomfsInfo& rom) {
         out.state = PairState::Incomplete;
         if (!ex.present && !rom.present) {
             out.badge = "Not selected";
-            out.detail = "Pick your ExeFS and RomFS folders to check game version and compatibility (1.0.0 or 1.2.1).";
+            out.detail = "Pick your ExeFS and RomFS folders to check game version and compatibility (the game with update 2.3.0).";
         } else if (ex.present) {
             out.badge = ex.valid_nso ? ((ex.version.empty() ? "ExeFS" : ex.version) + " - pick RomFS")
                                      : ("ExeFS: " + ex.summary);
@@ -277,22 +222,14 @@ PairInfo evaluate_pair(const ExefsInfo& ex, const RomfsInfo& rom) {
         return out;
     }
     if (!rom.compatible) {
-        out.state = PairState::Unsupported;
-        out.badge = rom.version_label + " (Not compatible)";
-        out.detail = rom.summary;
-        return out;
-    }
-    if (ex.expected_romfs_product != rom.product) {
         out.state = PairState::Mismatch;
-        out.badge = ex.version + " + " + rom.version_label + " (Mismatch)";
-        out.detail = "Game version mismatch: ExeFS is " + ex.version + " (expects RomFS Product." +
-                     std::to_string(ex.expected_romfs_product) + "), while RomFS is " + rom.version_label +
-                     " (Product." + std::to_string(rom.product) + ").";
+        out.badge = ex.version + " + RomFS of another version (Mismatch)";
+        out.detail = "RomFS: " + rom.summary;
         return out;
     }
     out.state = PairState::Compatible;
     out.badge = ex.version + " (Compatible)";
-    out.detail = "Detected Super Mario Bros. Wonder " + ex.version +
+    out.detail = "Detected Super Mario Party Jamboree " + ex.version +
                  " (Build ID " + ex.build_id.substr(0, 16) + "). Compatible and ready to set up.";
     return out;
 }
@@ -309,20 +246,12 @@ OutputInfo inspect_output_dir(const fs::path& dir, const std::string& gamelib_fi
     out.has_gamelib = is_file(local_lib) || (!fallback_gamelib_path.empty() && is_file(path_u8(fallback_gamelib_path)));
     out.has_analysis = is_file(dir / "analysis" / "main.bin") && is_file(dir / "analysis" / "sdk.bin");
     out.has_shaders = is_file(dir / "shader_programs.bin") && is_file(dir / "spirv" / "results.tsv");
-    out.has_romfs = is_dir(dir / "extract" / "romfs" / "Shader");
+    out.has_romfs = is_dir(dir / "extract" / "romfs" / "Archive");
 
     out.installed_version = read_key(dir / "game" / "build-id.txt", "version");
-    if (out.installed_version.empty() && is_file(dir / "analysis" / "main.bin")) {
-        std::error_code ec;
-        const uintmax_t sz = fs::file_size(dir / "analysis" / "main.bin", ec);
-        if (!ec) {
-            if (sz == kMain100FlatSize) out.installed_version = "1.0.0";
-            else if (sz == kMain121FlatSize) out.installed_version = "1.2.1";
-        }
-    }
     if (out.installed_version.empty() && out.has_romfs) {
         const RomfsInfo r = inspect_romfs(dir / "extract" / "romfs");
-        if (r.valid) out.installed_version = r.version_label;
+        if (r.compatible) out.installed_version = r.version_label;
     }
 
     if (!out.has_gamelib) out.missing_reason = "The game code isn't built yet.";

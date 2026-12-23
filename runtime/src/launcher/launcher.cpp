@@ -1,4 +1,4 @@
-// SuperWonders Launcher (launcher.h): state, the setup job, and the screen.
+// Jamboree Recomp Launcher (launcher.h): state, the setup job, and the screen.
 #include "launcher/launcher.h"
 
 #include <algorithm>
@@ -30,7 +30,6 @@
 #include "imgui.h"
 #include "launcher/game_version.h"
 #include "launcher/test_pad.h"
-#include "launcher/updates.h"
 #include "nvn/nvn_vk.h"
 #include "overlay/option_rows.h"
 #include "overlay/overlay.h"
@@ -84,17 +83,17 @@ fs::path config_path() { return u8(plat::data_root()) / "launcher.ini"; }
 fs::path user_config_path() {
 #if defined(_WIN32)
     if (const wchar_t* base = _wgetenv(L"LOCALAPPDATA"); base && *base)
-        return fs::path(base) / L"SuperWonders" / L"launcher.ini";
+        return fs::path(base) / L"smp-recomp" / L"launcher.ini";
     if (const wchar_t* base = _wgetenv(L"APPDATA"); base && *base)
-        return fs::path(base) / L"SuperWonders" / L"launcher.ini";
+        return fs::path(base) / L"smp-recomp" / L"launcher.ini";
     if (const wchar_t* home = _wgetenv(L"USERPROFILE"); home && *home)
-        return fs::path(home) / L"AppData" / L"Local" / L"SuperWonders" / L"launcher.ini";
+        return fs::path(home) / L"AppData" / L"Local" / L"smp-recomp" / L"launcher.ini";
     return {};
 #else
     if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && *xdg)
-        return u8(xdg) / "superwonders" / "launcher.ini";
+        return u8(xdg) / "smp-recomp" / "launcher.ini";
     if (const char* home = std::getenv("HOME"); home && *home)
-        return u8(home) / ".config" / "superwonders" / "launcher.ini";
+        return u8(home) / ".config" / "smp-recomp" / "launcher.ini";
     return {};
 #endif
 }
@@ -193,14 +192,14 @@ Kit find_kit() {
         fs::path cur = u8(program_dir());
         for (int depth = 0; depth < 4 && !cur.empty(); ++depth) {
             for (const fs::path& cand : {cur / "tools" / "setup_game.py",
-                                         cur / "SuperWonders-git" / "tools" / "setup_game.py"}) {
+                                         cur / "smp-recomp" / "tools" / "setup_game.py"}) {
                 if (file(cand)) {
                     k.script = str(cand);
                     break;
                 }
             }
 #if defined(_WIN32)
-            for (const fs::path& py_cand : {cur / "SuperWonders-builder-portable" / "tools" / "portable" / "python" / "python.exe",
+            for (const fs::path& py_cand : {cur / "Jamboree Recomp-builder-portable" / "tools" / "portable" / "python" / "python.exe",
                                             cur / "tools" / "portable" / "python" / "python.exe"}) {
                 if (file(py_cand)) {
                     k.python = str(py_cand);
@@ -263,7 +262,7 @@ Status check_status(const Kit& kit) {
         std::string abi_why;
         if (!probe_game_lib(local_lib, abi_why)) {
             s.ready = Ready::Rebuild;
-            s.why = abi_why.empty() ? "This version of SuperWonders requires rebuilding the game code." : abi_why;
+            s.why = abi_why.empty() ? "This version of Jamboree Recomp requires rebuilding the game code." : abi_why;
             return s;
         }
         s.kit_outdated = true;
@@ -465,13 +464,13 @@ bool set_mod(const Mod& m, bool on) {
 }
 
 // ---- the launcher's state (the screen runs on the presenting thread, run() on the game's) ----
-enum Page { PagePlay, PageFiles, PageSettings, PageMods, PageUpdates, PageQuit, kPages };
-const char* const kPageNames[kPages] = {"Play", "Game files", "Settings", "Mods", "Updates", "Quit"};
+enum Page { PagePlay, PageFiles, PageSettings, PageMods, PageQuit, kPages };
+const char* const kPageNames[kPages] = {"Play", "Game files", "Settings", "Mods", "Quit"};
 
 enum LauncherText {
-    LtPlay, LtGameFiles, LtSettings, LtMods, LtUpdates, LtQuit, LtSuperWonders, LtAbout, LtYourGameFiles,
+    LtPlay, LtGameFiles, LtSettings, LtMods, LtQuit, LtAppName, LtAbout, LtYourGameFiles,
     LtOutputFolder, LtExeFS, LtRomFSFolder, LtGameVersion, LtChoose, LtUseInPlace, LtCopyIt, LtSetUp, LtSetUpGameFiles,
-    LtOpenDataFolder, LtOpenSettings, LtFolder, LtOpenModsFolder, LtRefresh, LtQuitSuperWonders, LtFilesReady,
+    LtOpenDataFolder, LtOpenSettings, LtFolder, LtOpenModsFolder, LtRefresh, LtQuitApp, LtFilesReady,
     LtNeedsRebuild, LtFilesNotSetUp, LtSelect, LtBack, LtPages, LtPlayHint, LtStart, LtSetUpFirst, LtVersion,
     LtChooseOutput, LtChooseExeFS, LtChooseRomFS, LtUseFolder, LtResetDefault, LtUpFolder, LtHomeFolder, LtDrives,
     LtFoldersHere, LtOtherWays, LtSystemPicker, LtCancel, LtSetUpAgain, LtOpenScreenshotsFolder, LtTextCount
@@ -479,110 +478,110 @@ enum LauncherText {
 
 // These short labels follow the language selected in F1 > System; the detailed tool output stays in its original language.
 const char* const kLauncherText[13][LtTextCount] = {
-    {"Play", "Game files", "Settings", "Mods", "Updates", "Quit", "SuperWonders", "About", "Your game files",
+    {"Play", "Game files", "Settings", "Mods", "Quit", "Jamboree Recomp", "About", "Your game files",
      "Output folder", "ExeFS folder", "RomFS folder", "Game version", "Choose...", "Use it in place", "Copy it",
      "Set up", "Set up game files", "Open output folder", "Open settings", "Folder", "Open the mods folder", "Refresh",
-     "Quit SuperWonders", "Game files ready", "Game code needs building again", "Game files not set up", "Select", "Back",
+     "Quit Jamboree Recomp", "Game files ready", "Game code needs building again", "Game files not set up", "Select", "Back",
      "Pages", "Play", "Start", "Set up first", "Version", "Choose your output folder", "Choose your ExeFS folder",
      "Choose your RomFS folder", "Use this folder", "Use default folder", "Up one folder", "Home folder", "Drives",
      "Folders here", "Other ways", "The system's folder picker", "Cancel", "Set up again", "Open screenshots folder"},
-    {"Gioca", "File di gioco", "Impostazioni", "Mod", "Aggiornamenti", "Esci", "SuperWonders", "Informazioni",
+    {"Gioca", "File di gioco", "Impostazioni", "Mod", "Esci", "Jamboree Recomp", "Informazioni",
      "File del gioco", "Cartella di output", "Cartella ExeFS", "Cartella RomFS", "Versione gioco", "Scegli...",
      "Usa nella posizione", "Copia", "Configurazione", "Configura i file di gioco", "Apri cartella di output",
-     "Apri impostazioni", "Cartella", "Apri cartella mod", "Aggiorna", "Esci da SuperWonders", "File di gioco pronti",
+     "Apri impostazioni", "Cartella", "Apri cartella mod", "Aggiorna", "Esci da Jamboree Recomp", "File di gioco pronti",
      "Ricompila il codice di gioco", "File di gioco non configurati", "Seleziona", "Indietro", "Pagine", "Gioca",
      "Avvia", "Configura prima", "Versione", "Scegli cartella di output", "Scegli la cartella ExeFS",
      "Scegli la cartella RomFS", "Usa questa cartella", "Usa cartella predefinita", "Cartella superiore",
      "Cartella home", "Unità", "Cartelle qui", "Altri metodi", "Selettore cartelle di sistema", "Annulla",
      "Configura di nuovo", "Apri cartella screenshot"},
-    {"Spielen", "Spieldateien", "Einstellungen", "Mods", "Updates", "Beenden", "SuperWonders", "Info",
+    {"Spielen", "Spieldateien", "Einstellungen", "Mods", "Beenden", "Jamboree Recomp", "Info",
      "Deine Spieldateien", "Ausgabeordner", "ExeFS-Ordner", "RomFS-Ordner", "Spielversion", "Auswählen...",
      "Am Ort verwenden", "Kopieren", "Einrichten", "Spieldateien einrichten", "Ausgabeordner öffnen",
-     "Einstellungen öffnen", "Ordner", "Mods-Ordner öffnen", "Aktualisieren", "SuperWonders beenden",
+     "Einstellungen öffnen", "Ordner", "Mods-Ordner öffnen", "Aktualisieren", "Jamboree Recomp beenden",
      "Spieldateien bereit", "Spielcode muss neu erstellt werden", "Spieldateien nicht eingerichtet", "Auswählen",
      "Zurück", "Seiten", "Spielen", "Starten", "Zuerst einrichten", "Version", "Ausgabeordner auswählen",
      "ExeFS-Ordner auswählen", "RomFS-Ordner auswählen", "Diesen Ordner verwenden", "Standardordner verwenden",
      "Übergeordneter Ordner", "Benutzerordner", "Laufwerke", "Ordner hier", "Weitere Möglichkeiten",
      "System-Dateiauswahl", "Abbrechen", "Erneut einrichten", "Screenshot-Ordner öffnen"},
-    {"Jouer", "Fichiers du jeu", "Paramètres", "Mods", "Mises à jour", "Quitter", "SuperWonders", "À propos",
+    {"Jouer", "Fichiers du jeu", "Paramètres", "Mods", "Quitter", "Jamboree Recomp", "À propos",
      "Fichiers du jeu", "Dossier de sortie", "Dossier ExeFS", "Dossier RomFS", "Version du jeu", "Choisir...",
      "Utiliser sur place", "Copier", "Configurer", "Configurer les fichiers du jeu", "Ouvrir le dossier de sortie",
-     "Ouvrir les paramètres", "Dossier", "Ouvrir le dossier des mods", "Actualiser", "Quitter SuperWonders",
+     "Ouvrir les paramètres", "Dossier", "Ouvrir le dossier des mods", "Actualiser", "Quitter Jamboree Recomp",
      "Fichiers du jeu prêts", "Le code du jeu doit être recompilé", "Fichiers du jeu non configurés", "Sélectionner",
      "Retour", "Pages", "Jouer", "Démarrer", "Configurer d'abord", "Version", "Choisir le dossier de sortie",
      "Choisir le dossier ExeFS", "Choisir le dossier RomFS", "Utiliser ce dossier", "Dossier par défaut",
      "Dossier parent", "Dossier personnel", "Lecteurs", "Dossiers ici", "Autres méthodes",
      "Sélecteur de dossiers système", "Annuler", "Reconfigurer", "Ouvrir le dossier des captures"},
-    {"Jugar", "Archivos del juego", "Ajustes", "Mods", "Actualizaciones", "Salir", "SuperWonders", "Acerca de",
+    {"Jugar", "Archivos del juego", "Ajustes", "Mods", "Salir", "Jamboree Recomp", "Acerca de",
      "Archivos del juego", "Carpeta de salida", "Carpeta ExeFS", "Carpeta RomFS", "Versión del juego", "Elegir...",
      "Usar en su ubicación", "Copiar", "Configurar", "Configurar archivos del juego", "Abrir carpeta de salida",
-     "Abrir ajustes", "Carpeta", "Abrir carpeta de mods", "Actualizar", "Salir de SuperWonders",
+     "Abrir ajustes", "Carpeta", "Abrir carpeta de mods", "Actualizar", "Salir de Jamboree Recomp",
      "Archivos del juego listos", "Hay que recompilar el código del juego", "Archivos del juego sin configurar",
      "Seleccionar", "Atrás", "Páginas", "Jugar", "Iniciar", "Configura primero", "Versión", "Elegir carpeta de salida",
      "Elegir carpeta ExeFS", "Elegir carpeta RomFS", "Usar esta carpeta", "Carpeta predeterminada", "Carpeta superior",
      "Carpeta de inicio", "Unidades", "Carpetas aquí", "Otras opciones", "Selector de carpetas del sistema",
      "Cancelar", "Configurar de nuevo", "Abrir carpeta de capturas"},
-    {"플레이", "게임 파일", "설정", "모드", "업데이트", "종료", "SuperWonders", "정보", "게임 파일", "출력 폴더",
+    {"플레이", "게임 파일", "설정", "모드", "종료", "Jamboree Recomp", "정보", "게임 파일", "출력 폴더",
      "ExeFS 폴더", "RomFS 폴더", "게임 버전", "선택...", "현재 위치에서 사용", "복사", "설정", "게임 파일 설정",
-     "출력 폴더 열기", "설정 열기", "폴더", "모드 폴더 열기", "새로고침", "SuperWonders 종료", "게임 파일 준비 완료",
+     "출력 폴더 열기", "설정 열기", "폴더", "모드 폴더 열기", "새로고침", "Jamboree Recomp 종료", "게임 파일 준비 완료",
      "게임 코드를 다시 빌드해야 합니다", "게임 파일이 설정되지 않음", "선택", "뒤로", "페이지", "플레이", "시작",
      "먼저 설정", "버전", "출력 폴더 선택", "ExeFS 폴더 선택", "RomFS 폴더 선택", "이 폴더 사용", "기본 폴더 사용",
      "상위 폴더", "홈 폴더", "드라이브", "현재 폴더", "다른 방법", "시스템 폴더 선택기", "취소", "다시 설정", "스크린샷 폴더 열기"},
-    {"プレイ", "ゲームファイル", "設定", "MOD", "更新", "終了", "SuperWonders", "概要", "ゲームファイル",
+    {"プレイ", "ゲームファイル", "設定", "MOD", "終了", "Jamboree Recomp", "概要", "ゲームファイル",
      "出力フォルダー", "ExeFS フォルダー", "RomFS フォルダー", "ゲームバージョン", "選択...", "この場所で使う", "コピー",
      "セットアップ", "ゲームファイルを設定", "出力フォルダーを開く", "設定を開く", "フォルダー", "MODフォルダーを開く",
-     "更新", "SuperWondersを終了", "ゲームファイルの準備完了", "ゲームコードを再ビルドしてください", "ゲームファイル未設定",
+     "更新", "Jamboree Recompを終了", "ゲームファイルの準備完了", "ゲームコードを再ビルドしてください", "ゲームファイル未設定",
      "選択", "戻る", "ページ", "プレイ", "開始", "先に設定", "バージョン", "出力フォルダーを選択", "ExeFSフォルダーを選択",
      "RomFSフォルダーを選択", "このフォルダーを使う", "標準フォルダーを使う", "上のフォルダー", "ホームフォルダー", "ドライブ",
      "この場所のフォルダー", "その他の方法", "システムのフォルダー選択", "キャンセル", "再設定", "スクリーンショットフォルダーを開く"},
-    {"تشغيل", "ملفات اللعبة", "الإعدادات", "التعديلات", "التحديثات", "خروج", "SuperWonders", "حول",
+    {"تشغيل", "ملفات اللعبة", "الإعدادات", "التعديلات", "خروج", "Jamboree Recomp", "حول",
      "ملفات اللعبة", "مجلد الإخراج", "مجلد ExeFS", "مجلد RomFS", "إصدار اللعبة", "اختيار...", "استخدم في مكانه", "نسخ",
      "إعداد", "إعداد ملفات اللعبة", "فتح مجلد الإخراج", "فتح الإعدادات", "مجلد", "فتح مجلد التعديلات", "تحديث",
-     "إنهاء SuperWonders", "ملفات اللعبة جاهزة", "يجب إعادة بناء كود اللعبة", "لم يتم إعداد ملفات اللعبة", "اختيار",
+     "إنهاء Jamboree Recomp", "ملفات اللعبة جاهزة", "يجب إعادة بناء كود اللعبة", "لم يتم إعداد ملفات اللعبة", "اختيار",
      "رجوع", "الصفحات", "تشغيل", "ابدأ", "أعد الإعداد أولاً", "الإصدار", "اختر مجلد الإخراج", "اختر مجلد ExeFS",
      "اختر مجلد RomFS", "استخدم هذا المجلد", "استخدام المجلد الافتراضي", "المجلد الأعلى", "المجلد الرئيسي",
      "محركات الأقراص", "المجلدات هنا", "طرق أخرى", "منتقي مجلدات النظام", "إلغاء", "إعادة الإعداد", "فتح مجلد لقطات الشاشة"},
-    {"Играть", "Файлы игры", "Настройки", "Моды", "Обновления", "Выход", "SuperWonders", "О программе",
+    {"Играть", "Файлы игры", "Настройки", "Моды", "Выход", "Jamboree Recomp", "О программе",
      "Файлы игры", "Папка вывода", "Папка ExeFS", "Папка RomFS", "Версия игры", "Выбрать...",
      "Использовать на месте", "Копировать", "Настройка", "Настроить файлы игры", "Открыть папку вывода",
-     "Открыть настройки", "Папка", "Открыть папку модов", "Обновить", "Выйти из SuperWonders",
+     "Открыть настройки", "Папка", "Открыть папку модов", "Обновить", "Выйти из Jamboree Recomp",
      "Файлы игры готовы", "Нужно пересобрать код игры", "Файлы игры не настроены", "Выбрать", "Назад", "Страницы",
      "Играть", "Запустить", "Сначала настройте", "Версия", "Выберите папку вывода", "Выберите папку ExeFS",
      "Выберите папку RomFS", "Использовать эту папку", "Папка по умолчанию", "На уровень выше", "Домашняя папка",
      "Диски", "Папки здесь", "Другие способы", "Системный выбор папки", "Отмена", "Настроить снова", "Открыть папку скриншотов"},
-    {"Oyna", "Oyun dosyaları", "Ayarlar", "Modlar", "Güncellemeler", "Çıkış", "SuperWonders", "Hakkında",
+    {"Oyna", "Oyun dosyaları", "Ayarlar", "Modlar", "Çıkış", "Jamboree Recomp", "Hakkında",
      "Oyun dosyalarınız", "Çıktı klasörü", "ExeFS klasörü", "RomFS klasörü", "Oyun sürümü", "Seç...", "Yerinde kullan",
      "Kopyala", "Kurulum", "Oyun dosyalarını kur", "Çıktı klasörünü aç", "Ayarları aç", "Klasör",
-     "Mod klasörünü aç", "Yenile", "SuperWonders'tan çık", "Oyun dosyaları hazır", "Oyun kodu yeniden derlenmeli",
+     "Mod klasörünü aç", "Yenile", "Jamboree Recomp'tan çık", "Oyun dosyaları hazır", "Oyun kodu yeniden derlenmeli",
      "Oyun dosyaları kurulmadı", "Seç", "Geri", "Sayfalar", "Oyna", "Başlat", "Önce kur", "Sürüm",
      "Çıktı klasörünü seç", "ExeFS klasörünü seç", "RomFS klasörünü seç", "Bu klasörü kullan", "Varsayılan klasör",
      "Üst klasör", "Ana klasör", "Sürücüler", "Buradaki klasörler", "Diğer yollar", "Sistem klasör seçicisi",
      "İptal", "Yeniden kur", "Ekran görüntüsü klasörünü aç"},
     // 10: Nederlands
-    {"Spelen", "Spelbestanden", "Instellingen", "Mods", "Updates", "Afsluiten", "SuperWonders", "Over",
+    {"Spelen", "Spelbestanden", "Instellingen", "Mods", "Afsluiten", "Jamboree Recomp", "Over",
      "Je spelbestanden", "Uitvoermap", "ExeFS-map", "RomFS-map", "Spelversie", "Kiezen...", "Ter plekke gebruiken",
      "Kopiëren", "Instellen", "Spelbestanden instellen", "Uitvoermap openen", "Instellingen openen", "Map",
-     "Mods-map openen", "Vernieuwen", "SuperWonders afsluiten", "Spelbestanden gereed",
+     "Mods-map openen", "Vernieuwen", "Jamboree Recomp afsluiten", "Spelbestanden gereed",
      "Spelcode moet opnieuw worden gebouwd", "Spelbestanden niet ingesteld", "Selecteren", "Terug", "Pagina's",
      "Spelen", "Starten", "Eerst instellen", "Versie", "Kies je uitvoermap", "Kies je ExeFS-map",
      "Kies je RomFS-map", "Deze map gebruiken", "Standaardmap gebruiken", "Map omhoog", "Thuismap", "Schijven",
      "Mappen hier", "Andere manieren", "Systeem-mappenkiezer", "Annuleren", "Opnieuw instellen",
      "Screenshots-map openen"},
     // 11: 简体中文
-    {"开始游戏", "游戏文件", "设置", "模组", "更新", "退出", "SuperWonders", "关于",
+    {"开始游戏", "游戏文件", "设置", "模组", "退出", "Jamboree Recomp", "关于",
      "游戏文件", "输出文件夹", "ExeFS 文件夹", "RomFS 文件夹", "游戏版本", "选择...", "原地使用",
      "复制", "设置", "配置游戏文件", "打开输出文件夹", "打开设置", "文件夹",
-     "打开模组文件夹", "刷新", "退出 SuperWonders", "游戏文件已就绪",
+     "打开模组文件夹", "刷新", "退出 Jamboree Recomp", "游戏文件已就绪",
      "需要重新编译游戏代码", "尚未配置游戏文件", "选择", "返回", "页面",
      "开始游戏", "启动", "请先配置", "版本", "选择输出文件夹", "选择 ExeFS 文件夹",
      "选择 RomFS 文件夹", "使用此文件夹", "使用默认文件夹", "上一级文件夹", "主文件夹", "磁盘",
      "当前文件夹", "其他方式", "系统文件夹选择器", "取消", "重新配置",
      "打开截图文件夹"},
     // 12: 繁體中文
-    {"開始遊戲", "遊戲檔案", "設定", "模組", "更新", "離開", "SuperWonders", "關於",
+    {"開始遊戲", "遊戲檔案", "設定", "模組", "離開", "Jamboree Recomp", "關於",
      "遊戲檔案", "輸出資料夾", "ExeFS 資料夾", "RomFS 資料夾", "遊戲版本", "選擇...", "原地使用",
      "複製", "設定", "設定遊戲檔案", "開啟輸出資料夾", "開啟設定", "資料夾",
-     "開啟模組資料夾", "重新整理", "離開 SuperWonders", "遊戲檔案已就緒",
+     "開啟模組資料夾", "重新整理", "離開 Jamboree Recomp", "遊戲檔案已就緒",
      "需要重新編譯遊戲程式碼", "尚未設定遊戲檔案", "選擇", "返回", "頁面",
      "開始遊戲", "啟動", "請先設定", "版本", "選擇輸出資料夾", "選擇 ExeFS 資料夾",
      "選擇 RomFS 資料夾", "使用此資料夾", "使用預設資料夾", "上一層資料夾", "家目錄", "磁碟",
@@ -612,7 +611,6 @@ struct State {
     uint64_t shown_ns = 0;
     std::string note;  // a line under the status (an error of the folder picker, a finished setup...)
     bool demo_progress = false;  // NX_LAUNCHER_TOUR's last step: the setup card, not running anything
-    bool open_lang_warning = false;  // 1.2.1-only game language selected on another game version
     // The controller (Savage Wind's launcher: the page list and the page are two places the cursor can be; A or right
     // goes into the page, B back to the list, L / R change the page, + plays). One request at a time, next frame.
     bool focus_list = true;   // the cursor to the selected page's name
@@ -703,7 +701,7 @@ bool folder_has(const std::string& dir, const char* name) {
 
 void start_setup() {
     if (g->kit.script.empty()) {
-        g->note = "This build of SuperWonders has no game-build folder, so it can't set the game up.";
+        g->note = "This build of Jamboree Recomp has no game-build folder, so it can't set the game up.";
         return;
     }
     save_config(g->config);
@@ -774,121 +772,93 @@ void progress_card(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
 
 void page_play() {
     struct PlayPageText {
-        const char* start_3d;
-        const char* start_w;
+        const char* start;
         const char* not_ready;
         const char* setup_desc;
-        const char* about_3d;
-        const char* about_w;
+        const char* about;
     };
     static constexpr PlayPageText kPlayPageText[13] = {
         // 0: English
-        {"Start Super Mario 3D World + Bowser's Fury.",
-         "Start Super Mario Bros. Wonder.",
+        {"Start Super Mario Party Jamboree.",
          "Your game files aren't set up yet: open Game files.",
          "Pick your ExeFS and RomFS folders and set the game up.",
-         "Super3D, a static recompilation of Super Mario 3D World + Bowser's Fury for PC. Nothing of the game ships with it: it's set up from your own copy.",
-         "SuperWonders, a static recompilation of Super Mario Bros. Wonder (1.0.0 / 1.2.1) for PC. Nothing of the game ships with it: it's set up from your own copy."},
+         "Jamboree Recomp, a static recompilation of Super Mario Party Jamboree (2.3.0) for PC. Nothing of the game ships with it: it's set up from your own copy."},
         // 1: Italiano
-        {"Avvia Super Mario 3D World + Bowser's Fury.",
-         "Avvia Super Mario Bros. Wonder.",
+        {"Avvia Super Mario Party Jamboree.",
          "I file di gioco non sono ancora configurati: apri File di gioco.",
          "Seleziona le cartelle ExeFS e RomFS e configura il gioco.",
-         "Super3D, una ricompilazione statica di Super Mario 3D World + Bowser's Fury per PC. Non include alcun file del gioco: viene configurato dalla tua copia.",
-         "SuperWonders, una ricompilazione statica di Super Mario Bros. Wonder (1.0.0 / 1.2.1) per PC. Non include alcun file del gioco: viene configurato dalla tua copia."},
+         "Jamboree Recomp, una ricompilazione statica di Super Mario Party Jamboree (2.3.0) per PC. Non include alcun file del gioco: viene configurato dalla tua copia."},
         // 2: Deutsch
-        {"Super Mario 3D World + Bowser's Fury starten.",
-         "Super Mario Bros. Wonder starten.",
+        {"Super Mario Party Jamboree starten.",
          "Deine Spieldateien sind noch nicht eingerichtet: Öffne Spieldateien.",
          "Wähle deine ExeFS- und RomFS-Ordner aus und richte das Spiel ein.",
-         "Super3D, eine statische Rekompilierung von Super Mario 3D World + Bowser's Fury für PC. Es sind keine Spieldaten enthalten: Es wird aus deiner eigenen Kopie eingerichtet.",
-         "SuperWonders, eine statische Rekompilierung von Super Mario Bros. Wonder (1.0.0 / 1.2.1) für PC. Es sind keine Spieldaten enthalten: Es wird aus deiner eigenen Kopie eingerichtet."},
+         "Jamboree Recomp, eine statische Rekompilierung von Super Mario Party Jamboree (2.3.0) für PC. Es sind keine Spieldaten enthalten: Es wird aus deiner eigenen Kopie eingerichtet."},
         // 3: Français
-        {"Lancer Super Mario 3D World + Bowser's Fury.",
-         "Lancer Super Mario Bros. Wonder.",
+        {"Lancer Super Mario Party Jamboree.",
          "Vos fichiers du jeu ne sont pas encore configurés : ouvrez Fichiers du jeu.",
          "Choisissez vos dossiers ExeFS et RomFS et configurez le jeu.",
-         "Super3D, une recompilation statique de Super Mario 3D World + Bowser's Fury pour PC. Aucun fichier du jeu n'est fourni : il est configuré à partir de votre propre copie.",
-         "SuperWonders, une recompilation statique de Super Mario Bros. Wonder (1.0.0 / 1.2.1) pour PC. Aucun fichier du jeu n'est fourni : il est configuré à partir de votre propre copie."},
+         "Jamboree Recomp, une recompilation statique de Super Mario Party Jamboree (2.3.0) pour PC. Aucun fichier du jeu n'est fourni : il est configuré à partir de votre propre copie."},
         // 4: Español
-        {"Iniciar Super Mario 3D World + Bowser's Fury.",
-         "Iniciar Super Mario Bros. Wonder.",
+        {"Iniciar Super Mario Party Jamboree.",
          "Los archivos del juego aún no están configurados: abre Archivos del juego.",
          "Elige tus carpetas ExeFS y RomFS y configura el juego.",
-         "Super3D, una recompilación estática de Super Mario 3D World + Bowser's Fury para PC. No incluye nada del juego: se configura a partir de tu propia copia.",
-         "SuperWonders, una recompilación estática de Super Mario Bros. Wonder (1.0.0 / 1.2.1) para PC. No incluye nada del juego: se configura a partir de tu propia copia."},
+         "Jamboree Recomp, una recompilación estática de Super Mario Party Jamboree (2.3.0) para PC. No incluye nada del juego: se configura a partir de tu propia copia."},
         // 5: 한국어
-        {"슈퍼 마리오 3D 월드 + 퓨리 월드를 시작합니다.",
-         "슈퍼 마리오브라더스 원더를 시작합니다.",
+        {"Super Mario Party Jamboree를 시작합니다.",
          "게임 파일이 아직 설정되지 않았습니다: 게임 파일을 여세요.",
          "ExeFS 및 RomFS 폴더를 선택하고 게임을 설정하세요.",
-         "Super3D는 PC용 슈퍼 마리오 3D 월드 + 퓨리 월드 정적 재컴파일 프로젝트입니다. 게임 파일은 포함되지 않으며, 보유한 복사본으로 직접 설정합니다.",
-         "SuperWonders는 PC용 슈퍼 마리오브라더스 원더(1.0.0 / 1.2.1) 정적 재컴파일 프로젝트입니다. 게임 파일은 포함되지 않으며, 보유한 복사본으로 직접 설정합니다."},
+         "Jamboree Recomp는 PC용 Super Mario Party Jamboree(2.3.0) 정적 재컴파일 프로젝트입니다. 게임 파일은 포함되지 않으며, 보유한 복사본으로 직접 설정합니다."},
         // 6: 日本語
-        {"スーパーマリオ 3Dワールド ＋ フューリーワールドを起動します。",
-         "スーパーマリオブラザーズ ワンダーを起動します。",
+        {"Super Mario Party Jamboreeを起動します。",
          "ゲームファイルがまだ設定されていません。「ゲームファイル」を開いてください。",
          "ExeFS と RomFS フォルダーを選択してゲームを設定します。",
-         "Super3D は PC 向けのスーパーマリオ 3Dワールド ＋ フューリーワールド静的リコンパイルです。ゲームデータは同梱されておらず、ご自身のコピーから設定します。",
-         "SuperWonders は PC 向けのスーパーマリオブラザーズ ワンダー (1.0.0 / 1.2.1) 静的リコンパイルです。ゲームデータは同梱されておらず、ご自身のコピーから設定します。"},
+         "Jamboree Recomp は PC 向けのSuper Mario Party Jamboree (2.3.0) 静的リコンパイルです。ゲームデータは同梱されておらず、ご自身のコピーから設定します。"},
         // 7: العربية
-        {"تشغيل Super Mario 3D World + Bowser's Fury.",
-         "تشغيل Super Mario Bros. Wonder.",
+        {"تشغيل Super Mario Party Jamboree.",
          "لم يتم إعداد ملفات اللعبة بعد: افتح ملفات اللعبة.",
          "اختر مجلدي ExeFS و RomFS وأعدّ اللعبة.",
-         "Super3D، إعادة ترجمة ثابتة للعبة Super Mario 3D World + Bowser's Fury للحاسب. لا يحتوي على أي ملفات من اللعبة: يتم إعداده من نسختك الخاصة.",
-         "SuperWonders، إعادة ترجمة ثابتة للعبة Super Mario Bros. Wonder (1.0.0 / 1.2.1) للحاسب. لا يحتوي على أي ملفات من اللعبة: يتم إعداده من نسختك الخاصة."},
+         "Jamboree Recomp، إعادة ترجمة ثابتة للعبة Super Mario Party Jamboree (2.3.0) للحاسب. لا يحتوي على أي ملفات من اللعبة: يتم إعداده من نسختك الخاصة."},
         // 8: Русский
-        {"Запустить Super Mario 3D World + Bowser's Fury.",
-         "Запустить Super Mario Bros. Wonder.",
+        {"Запустить Super Mario Party Jamboree.",
          "Файлы игры ещё не настроены: откройте «Файлы игры».",
          "Выберите папки ExeFS и RomFS и настройте игру.",
-         "Super3D — статическая рекомпиляция Super Mario 3D World + Bowser's Fury для ПК. Файлы игры не включены: всё настраивается из вашей собственной копии.",
-         "SuperWonders — статическая рекомпиляция Super Mario Bros. Wonder (1.0.0 / 1.2.1) для ПК. Файлы игры не включены: всё настраивается из вашей собственной копии."},
+         "Jamboree Recomp — статическая рекомпиляция Super Mario Party Jamboree (2.3.0) для ПК. Файлы игры не включены: всё настраивается из вашей собственной копии."},
         // 9: Türkçe
-        {"Super Mario 3D World + Bowser's Fury'yi başlat.",
-         "Super Mario Bros. Wonder'ı başlat.",
+        {"Super Mario Party Jamboree'ı başlat.",
          "Oyun dosyalarınız henüz kurulmadı: Oyun dosyalarını açın.",
          "ExeFS ve RomFS klasörlerinizi seçin ve oyunu kurun.",
-         "Super3D, PC için Super Mario 3D World + Bowser's Fury statik yeniden derlemesidir. Oyun dosyaları içermez: kendi kopyanızdan kurulur.",
-         "SuperWonders, PC için Super Mario Bros. Wonder (1.0.0 / 1.2.1) statik yeniden derlemesidir. Oyun dosyaları içermez: kendi kopyanızdan kurulur."},
+         "Jamboree Recomp, PC için Super Mario Party Jamboree (2.3.0) statik yeniden derlemesidir. Oyun dosyaları içermez: kendi kopyanızdan kurulur."},
         // 10: Nederlands
-        {"Start Super Mario 3D World + Bowser's Fury.",
-         "Start Super Mario Bros. Wonder.",
+        {"Start Super Mario Party Jamboree.",
          "Je spelbestanden zijn nog niet ingesteld: open Spelbestanden.",
          "Kies je ExeFS- en RomFS-mappen en stel het spel in.",
-         "Super3D, een statische hercompilatie van Super Mario 3D World + Bowser's Fury voor pc. Er worden geen spelbestanden meegeleverd: het wordt ingesteld vanaf je eigen kopie.",
-         "SuperWonders, een statische hercompilatie van Super Mario Bros. Wonder (1.0.0 / 1.2.1) voor pc. Er worden geen spelbestanden meegeleverd: het wordt ingesteld vanaf je eigen kopie."},
+         "Jamboree Recomp, een statische hercompilatie van Super Mario Party Jamboree (2.3.0) voor pc. Er worden geen spelbestanden meegeleverd: het wordt ingesteld vanaf je eigen kopie."},
         // 11: 简体中文
-        {"启动《超级马力欧 3D 世界 + 狂怒世界》。",
-         "启动《超级马力欧兄弟 惊奇》。",
+        {"启动《Super Mario Party Jamboree》。",
          "游戏文件尚未配置：请打开“游戏文件”。",
          "选择你的 ExeFS 和 RomFS 文件夹并配置游戏。",
-         "Super3D 是面向 PC 的《超级马力欧 3D 世界 + 狂怒世界》静态重编译项目。不包含任何游戏本体文件：需通过你自己的副本进行配置。",
-         "SuperWonders 是面向 PC 的《超级马力欧兄弟 惊奇》(1.0.0 / 1.2.1) 静态重编译项目。不包含任何游戏本体文件：需通过你自己的副本进行配置。"},
+         "Jamboree Recomp 是面向 PC 的《Super Mario Party Jamboree》(2.3.0) 静态重编译项目。不包含任何游戏本体文件：需通过你自己的副本进行配置。"},
         // 12: 繁體中文
-        {"啟動《超級瑪利歐 3D 世界 + 狂怒世界》。",
-         "啟動《超級瑪利歐兄弟 驚奇》。",
+        {"啟動《Super Mario Party Jamboree》。",
          "遊戲檔案尚未設定：請開啟「遊戲檔案」。",
          "選擇你的 ExeFS 和 RomFS 資料夾並設定遊戲。",
-         "Super3D 是面向 PC 的《超級瑪利歐 3D 世界 + 狂怒世界》靜態重編譯專案。不包含任何遊戲本體檔案：需透過你自己的複本進行設定。",
-         "SuperWonders 是面向 PC 的《超級瑪利歐兄弟 驚奇》(1.0.0 / 1.2.1) 靜態重編譯專案。不包含任何遊戲本體檔案：需透過你自己的複本進行設定。"},
+         "Jamboree Recomp 是面向 PC 的《Super Mario Party Jamboree》(2.3.0) 靜態重編譯專案。不包含任何遊戲本體檔案：需透過你自己的複本進行設定。"},
     };
     const int lang = std::clamp(overlay::menu_language(), 0, 12);
     const PlayPageText& pt = kPlayPageText[lang];
     rows::begin("##play", ImGui::GetContentRegionAvail().y);
-    rows::section(lt(LtSuperWonders));
+    rows::section(lt(LtAppName));
     const bool ready = g->status.ready == Ready::Yes;
     if (!ready) rows::disable_next();
     if (rows::action(lt(LtPlay), ready ? lt(LtStart) : lt(LtSetUpFirst),
-                     ready ? pt.start_w : pt.not_ready,
+                     ready ? pt.start : pt.not_ready,
                      true, ready))
         g->play = true;
     if (!ready && rows::action(lt(LtSetUpGameFiles), "", pt.setup_desc))
         g->page = PageFiles, rows::focus_first();
     rows::section(lt(LtAbout));
     rows::action(lt(LtVersion), NX_VERSION_STRING,
-                 pt.about_w,
+                 pt.about,
                  true);
     rows::end();
 }
@@ -1060,13 +1030,11 @@ void page_browse() {
 void page_files() {
     if (g->browse) return page_browse();
     struct FilesPageText {
-        const char* out_desc_3d;
-        const char* out_desc_w;
+        const char* out_desc;
         const char* status_ready;
         const char* status_prefix;
         const char* now_prefix;
-        const char* exefs_desc_3d;
-        const char* exefs_desc_w;
+        const char* exefs_desc;
         const char* ver_prefix;
         const char* romfs_desc;
         const char* ready_badge;
@@ -1075,287 +1043,285 @@ void page_files() {
         const char* ready_no_recomp_2;
         const char* out_status_ready;
         const char* out_status_suffix;
-        const char* storage_desc_3d;
-        const char* storage_desc_w;
+        const char* storage_desc;
         const char* start_no_recomp;
         const char* already_ready;
-        const char* build_3d;
-        const char* build_w;
+        const char* build;
         const char* build_suffix;
         const char* open_out_desc;
         const char* open_shots_desc;
     };
     static constexpr FilesPageText kFilesText[13] = {
         // 0: English
-        {"Where Super3D places everything compiled from ExeFS and RomFS (game code, shaders, extracted files), plus your saves and settings.\nIf you select an output folder that already contains everything needed, you won't have to recompile.",
-         "Where SuperWonders places everything compiled from ExeFS and RomFS (game code, shaders, extracted files), plus your saves and settings.\nIf you select an output folder that already contains everything needed, you won't have to recompile.",
-         "\n\nStatus: Ready to play", "\n\nStatus: ", "\nNow: ",
-         "The ExeFS folder of your own copy of the game (version 1.0.0 / 1.2.2). It holds main and sdk.",
-         "The ExeFS folder of your own copy of the game (versions 1.0.0 and 1.2.1 supported). It holds main and sdk.",
-         "\n\nVersion: ", "The RomFS folder of your own copy of the game.",
-         "Ready", " (Ready)",
+        {"Where Jamboree Recomp places everything compiled from ExeFS and RomFS (game code, shaders, extracted files), plus your saves and settings.\nIf you select an output folder that already contains everything needed, you won't have to recompile.",
+         "\n\nStatus: Ready to play",
+         "\n\nStatus: ",
+         "\nNow: ",
+         "The ExeFS folder of your own copy of the game (version 2.3.0 supported). It holds main and sdk.",
+         "\n\nVersion: ",
+         "The RomFS folder of your own copy of the game.",
+         "Ready",
+         " (Ready)",
          "The selected output folder already contains all compiled game files",
          ". No recompilation is needed - you can play immediately.",
          "\n\nOutput folder status: Ready",
          " - no recompilation needed unless you rebuild from new files.",
-         "Copy it: Super3D keeps its own copy, so it keeps working if you move or delete yours. Use it in place: no copy, but Super3D needs your RomFS folder where it is.",
-         "Copy it: SuperWonders keeps its own copy (about 3.6 GB), so it keeps working if you move or delete yours. Use it in place: no copy, but SuperWonders needs your RomFS folder where it is.",
+         "Copy it: Jamboree Recomp keeps its own copy (about 5.4 GB), so it keeps working if you move or delete yours. Use it in place: no copy, but Jamboree Recomp needs your RomFS folder where it is.",
          "Everything required is already present in the selected output folder. Start the game without recompiling.",
          "\n\nYour selected output folder is already ready to play without recompiling.",
-         "Builds the game code and translates shaders for SM3DW",
-         "Builds the game code and translates shaders for Wonder ",
+         "Builds the game code and translates shaders for Jamboree ",
          " into the selected output folder. Steps that are already done are skipped.",
          "Open the active output folder in your file manager:\n",
          "Open the folder where F2 PNG screenshots are saved:\n"},
         // 1: Italiano
-        {"Dove Super3D salva tutto ciò che viene compilato da ExeFS e RomFS (codice, shader, file estratti), oltre a salvataggi e impostazioni.\nSe selezioni una cartella di output che contiene già tutto il necessario, non dovrai ricompilare.",
-         "Dove SuperWonders salva tutto ciò che viene compilato da ExeFS e RomFS (codice, shader, file estratti), oltre a salvataggi e impostazioni.\nSe selezioni una cartella di output che contiene già tutto il necessario, non dovrai ricompilare.",
-         "\n\nStato: Pronto per giocare", "\n\nStato: ", "\nAttuale: ",
-         "La cartella ExeFS della tua copia del gioco (versioni 1.0.0 / 1.2.2). Contiene main e sdk.",
-         "La cartella ExeFS della tua copia del gioco (supportate 1.0.0 e 1.2.1). Contiene main e sdk.",
-         "\n\nVersione: ", "La cartella RomFS della tua copia del gioco.",
-         "Pronto", " (Pronto)",
+        {"Dove Jamboree Recomp salva tutto ciò che viene compilato da ExeFS e RomFS (codice, shader, file estratti), oltre a salvataggi e impostazioni.\nSe selezioni una cartella di output che contiene già tutto il necessario, non dovrai ricompilare.",
+         "\n\nStato: Pronto per giocare",
+         "\n\nStato: ",
+         "\nAttuale: ",
+         "La cartella ExeFS della tua copia del gioco (supportata 2.3.0). Contiene main e sdk.",
+         "\n\nVersione: ",
+         "La cartella RomFS della tua copia del gioco.",
+         "Pronto",
+         " (Pronto)",
          "La cartella di output selezionata contiene già tutti i file di gioco compilati",
          ". Non serve ricompilare: puoi giocare subito.",
          "\n\nStato cartella di output: Pronto",
          " - nessuna ricompilazione necessaria a meno che non ricompili da nuovi file.",
-         "Copia: Super3D mantiene una propria copia, quindi continua a funzionare anche se sposti o elimini la tua. Usa nella posizione: nessuna copia, ma Super3D richiede che la cartella RomFS resti dov'è.",
-         "Copia: SuperWonders mantiene una propria copia (circa 3,6 GB), quindi continua a funzionare anche se sposti o elimini la tua. Usa nella posizione: nessuna copia, ma SuperWonders richiede che la cartella RomFS resti dov'è.",
+         "Copia: Jamboree Recomp mantiene una propria copia (circa 5,4 GB), quindi continua a funzionare anche se sposti o elimini la tua. Usa nella posizione: nessuna copia, ma Jamboree Recomp richiede che la cartella RomFS resti dov'è.",
          "Tutto il necessario è già presente nella cartella di output selezionata. Avvia il gioco senza ricompilare.",
          "\n\nLa cartella di output selezionata è già pronta per giocare senza ricompilare.",
-         "Compila il codice del gioco e traduce gli shader per SM3DW",
-         "Compila il codice del gioco e traduce gli shader per Wonder ",
+         "Compila il codice del gioco e traduce gli shader per Jamboree ",
          " nella cartella di output selezionata. I passaggi già completati vengono saltati.",
          "Apri la cartella di output attiva nel file manager:\n",
          "Apri la cartella in cui vengono salvati gli screenshot PNG (F2):\n"},
         // 2: Deutsch
-        {"Hier speichert Super3D alles, was aus ExeFS und RomFS erstellt wird (Spielcode, Shader, extrahierte Dateien) sowie Spielstände und Einstellungen.\nWenn du einen Ausgabeordner wählst, der bereits alles enthält, musst du nicht neu kompilieren.",
-         "Hier speichert SuperWonders alles, was aus ExeFS und RomFS erstellt wird (Spielcode, Shader, extrahierte Dateien) sowie Spielstände und Einstellungen.\nWenn du einen Ausgabeordner wählst, der bereits alles enthält, musst du nicht neu kompilieren.",
-         "\n\nStatus: Spielbereit", "\n\nStatus: ", "\nAktuell: ",
-         "Der ExeFS-Ordner deiner eigenen Spielkopie (Version 1.0.0 / 1.2.2). Er enthält main und sdk.",
-         "Der ExeFS-Ordner deiner eigenen Spielkopie (1.0.0 und 1.2.1 unterstützt). Er enthält main und sdk.",
-         "\n\nVersion: ", "Der RomFS-Ordner deiner eigenen Spielkopie.",
-         "Bereit", " (Bereit)",
+        {"Hier speichert Jamboree Recomp alles, was aus ExeFS und RomFS erstellt wird (Spielcode, Shader, extrahierte Dateien) sowie Spielstände und Einstellungen.\nWenn du einen Ausgabeordner wählst, der bereits alles enthält, musst du nicht neu kompilieren.",
+         "\n\nStatus: Spielbereit",
+         "\n\nStatus: ",
+         "\nAktuell: ",
+         "Der ExeFS-Ordner deiner eigenen Spielkopie (2.3.0 unterstützt). Er enthält main und sdk.",
+         "\n\nVersion: ",
+         "Der RomFS-Ordner deiner eigenen Spielkopie.",
+         "Bereit",
+         " (Bereit)",
          "Der gewählte Ausgabeordner enthält bereits alle kompilierten Spieldateien",
          ". Keine Neukompilierung nötig – du kannst sofort spielen.",
          "\n\nAusgabeordner-Status: Bereit",
          " – keine Neukompilierung nötig, außer du erstellst aus neuen Dateien neu.",
-         "Kopieren: Super3D behält eine eigene Kopie und funktioniert weiter, wenn du deine verschiebst oder löschst. Am Ort verwenden: keine Kopie, aber Super3D benötigt deinen RomFS-Ordner an Ort und Stelle.",
-         "Kopieren: SuperWonders behält eine eigene Kopie (ca. 3,6 GB) und funktioniert weiter, wenn du deine verschiebst oder löschst. Am Ort verwenden: keine Kopie, aber SuperWonders benötigt deinen RomFS-Ordner an Ort und Stelle.",
+         "Kopieren: Jamboree Recomp behält eine eigene Kopie (ca. 5,4 GB) und funktioniert weiter, wenn du deine verschiebst oder löschst. Am Ort verwenden: keine Kopie, aber Jamboree Recomp benötigt deinen RomFS-Ordner an Ort und Stelle.",
          "Alles Erforderliche ist bereits im gewählten Ausgabeordner vorhanden. Starte das Spiel ohne Neukompilierung.",
          "\n\nDein gewählter Ausgabeordner ist bereits ohne Neukompilierung spielbereit.",
-         "Erstellt den Spielcode und übersetzt Shader für SM3DW",
-         "Erstellt den Spielcode und übersetzt Shader für Wonder ",
+         "Erstellt den Spielcode und übersetzt Shader für Jamboree ",
          " in den gewählten Ausgabeordner. Bereits erledigte Schritte werden übersprungen.",
          "Aktiven Ausgabeordner im Dateimanager öffnen:\n",
          "Ordner öffnen, in dem F2-PNG-Screenshots gespeichert werden:\n"},
         // 3: Français
-        {"Emplacement où Super3D place tout ce qui est compilé depuis ExeFS et RomFS (code du jeu, shaders, fichiers extraits), ainsi que vos sauvegardes et paramètres.\nSi vous choisissez un dossier de sortie contenant déjà tout le nécessaire, aucune recompilation ne sera requise.",
-         "Emplacement où SuperWonders place tout ce qui est compilé depuis ExeFS et RomFS (code du jeu, shaders, fichiers extraits), ainsi que vos sauvegardes et paramètres.\nSi vous choisissez un dossier de sortie contenant déjà tout le nécessaire, aucune recompilation ne sera requise.",
-         "\n\nÉtat : Prêt à jouer", "\n\nÉtat : ", "\nActuel : ",
-         "Le dossier ExeFS de votre copie du jeu (versions 1.0.0 / 1.2.2). Il contient main et sdk.",
-         "Le dossier ExeFS de votre copie du jeu (versions 1.0.0 et 1.2.1 prises en charge). Il contient main et sdk.",
-         "\n\nVersion : ", "Le dossier RomFS de votre propre copie du jeu.",
-         "Prêt", " (Prêt)",
+        {"Emplacement où Jamboree Recomp place tout ce qui est compilé depuis ExeFS et RomFS (code du jeu, shaders, fichiers extraits), ainsi que vos sauvegardes et paramètres.\nSi vous choisissez un dossier de sortie contenant déjà tout le nécessaire, aucune recompilation ne sera requise.",
+         "\n\nÉtat : Prêt à jouer",
+         "\n\nÉtat : ",
+         "\nActuel : ",
+         "Le dossier ExeFS de votre copie du jeu (version 2.3.0 prise en charge). Il contient main et sdk.",
+         "\n\nVersion : ",
+         "Le dossier RomFS de votre propre copie du jeu.",
+         "Prêt",
+         " (Prêt)",
          "Le dossier de sortie sélectionné contient déjà tous les fichiers compilés du jeu",
          ". Aucune recompilation n'est nécessaire – vous pouvez jouer immédiatement.",
          "\n\nÉtat du dossier de sortie : Prêt",
          " – aucune recompilation nécessaire sauf si vous reconstruisez à partir de nouveaux fichiers.",
-         "Copier : Super3D conserve sa propre copie et continue de fonctionner si vous déplacez ou supprimez la vôtre. Utiliser sur place : aucune copie, mais Super3D a besoin que votre dossier RomFS reste à sa place.",
-         "Copier : SuperWonders conserve sa propre copie (environ 3,6 Go) et continue de fonctionner si vous déplacez ou supprimez la vôtre. Utiliser sur place : aucune copie, mais SuperWonders a besoin que votre dossier RomFS reste à sa place.",
+         "Copier : Jamboree Recomp conserve sa propre copie (environ 5,4 Go) et continue de fonctionner si vous déplacez ou supprimez la vôtre. Utiliser sur place : aucune copie, mais Jamboree Recomp a besoin que votre dossier RomFS reste à sa place.",
          "Tout le nécessaire est déjà présent dans le dossier de sortie sélectionné. Lancez le jeu sans recompiler.",
          "\n\nLe dossier de sortie sélectionné est déjà prêt à jouer sans recompiler.",
-         "Compile le code du jeu et traduit les shaders pour SM3DW",
-         "Compile le code du jeu et traduit les shaders pour Wonder ",
+         "Compile le code du jeu et traduit les shaders pour Jamboree ",
          " dans le dossier de sortie sélectionné. Les étapes déjà effectuées sont ignorées.",
          "Ouvrir le dossier de sortie actif dans l'explorateur de fichiers :\n",
          "Ouvrir le dossier où sont enregistrées les captures PNG (F2) :\n"},
         // 4: Español
-        {"Donde Super3D guarda todo lo compilado desde ExeFS y RomFS (código del juego, shaders, archivos extraídos), además de tus partidas y ajustes.\nSi seleccionas una carpeta de salida que ya contiene todo lo necesario, no tendrás que recompilar.",
-         "Donde SuperWonders guarda todo lo compilado desde ExeFS y RomFS (código del juego, shaders, archivos extraídos), además de tus partidas y ajustes.\nSi seleccionas una carpeta de salida que ya contiene todo lo necesario, no tendrás que recompilar.",
-         "\n\nEstado: Listo para jugar", "\n\nEstado: ", "\nActual: ",
-         "La carpeta ExeFS de tu copia del juego (versiones 1.0.0 / 1.2.2). Contiene main y sdk.",
-         "La carpeta ExeFS de tu copia del juego (versiones 1.0.0 y 1.2.1 compatibles). Contiene main y sdk.",
-         "\n\nVersión: ", "La carpeta RomFS de tu propia copia del juego.",
-         "Listo", " (Listo)",
+        {"Donde Jamboree Recomp guarda todo lo compilado desde ExeFS y RomFS (código del juego, shaders, archivos extraídos), además de tus partidas y ajustes.\nSi seleccionas una carpeta de salida que ya contiene todo lo necesario, no tendrás que recompilar.",
+         "\n\nEstado: Listo para jugar",
+         "\n\nEstado: ",
+         "\nActual: ",
+         "La carpeta ExeFS de tu copia del juego (versión 2.3.0 compatible). Contiene main y sdk.",
+         "\n\nVersión: ",
+         "La carpeta RomFS de tu propia copia del juego.",
+         "Listo",
+         " (Listo)",
          "La carpeta de salida seleccionada ya contiene todos los archivos compilados del juego",
          ". No hace falta recompilar: puedes jugar de inmediato.",
          "\n\nEstado de la carpeta de salida: Listo",
          " - no hace falta recompilar salvo que reconstruyas desde archivos nuevos.",
-         "Copiar: Super3D guarda su propia copia y seguirá funcionando aunque muevas o borres la tuya. Usar en su ubicación: sin copia, pero Super3D necesita que tu carpeta RomFS permanezca donde está.",
-         "Copiar: SuperWonders guarda su propia copia (unos 3,6 GB) y seguirá funcionando aunque muevas o borres la tuya. Usar en su ubicación: sin copia, pero SuperWonders necesita que tu carpeta RomFS permanezca donde está.",
+         "Copiar: Jamboree Recomp guarda su propia copia (unos 5,4 GB) y seguirá funcionando aunque muevas o borres la tuya. Usar en su ubicación: sin copia, pero Jamboree Recomp necesita que tu carpeta RomFS permanezca donde está.",
          "Todo lo necesario ya está en la carpeta de salida seleccionada. Inicia el juego sin recompilar.",
          "\n\nTu carpeta de salida seleccionada ya está lista para jugar sin recompilar.",
-         "Compila el código del juego y traduce los shaders de SM3DW",
-         "Compila el código del juego y traduce los shaders de Wonder ",
+         "Compila el código del juego y traduce los shaders de Jamboree ",
          " en la carpeta de salida seleccionada. Se omiten los pasos ya completados.",
          "Abrir la carpeta de salida activa en el gestor de archivos:\n",
          "Abrir la carpeta donde se guardan las capturas PNG (F2):\n"},
         // 5: 한국어
-        {"Super3D가 ExeFS와 RomFS에서 컴파일한 모든 파일(게임 코드, 셰이더, 추출 파일)과 저장 데이터, 설정을 저장하는 위치입니다.\n필요한 파일이 모두 들어 있는 출력 폴더를 선택하면 다시 컴파일하지 않아도 됩니다.",
-         "SuperWonders가 ExeFS와 RomFS에서 컴파일한 모든 파일(게임 코드, 셰이더, 추출 파일)과 저장 데이터, 설정을 저장하는 위치입니다.\n필요한 파일이 모두 들어 있는 출력 폴더를 선택하면 다시 컴파일하지 않아도 됩니다.",
-         "\n\n상태: 플레이 준비 완료", "\n\n상태: ", "\n현재 경로: ",
-         "보유한 게임 복사본의 ExeFS 폴더(1.0.0 / 1.2.2 버전)입니다. main과 sdk가 들어 있습니다.",
-         "보유한 게임 복사본의 ExeFS 폴더(1.0.0 및 1.2.1 버전 지원)입니다. main과 sdk가 들어 있습니다.",
-         "\n\n버전: ", "보유한 게임 복사본의 RomFS 폴더입니다.",
-         "준비 완료", " (준비 완료)",
+        {"Jamboree Recomp가 ExeFS와 RomFS에서 컴파일한 모든 파일(게임 코드, 셰이더, 추출 파일)과 저장 데이터, 설정을 저장하는 위치입니다.\n필요한 파일이 모두 들어 있는 출력 폴더를 선택하면 다시 컴파일하지 않아도 됩니다.",
+         "\n\n상태: 플레이 준비 완료",
+         "\n\n상태: ",
+         "\n현재 경로: ",
+         "보유한 게임 복사본의 ExeFS 폴더(2.3.0 버전 지원)입니다. main과 sdk가 들어 있습니다.",
+         "\n\n버전: ",
+         "보유한 게임 복사본의 RomFS 폴더입니다.",
+         "준비 완료",
+         " (준비 완료)",
          "선택한 출력 폴더에 컴파일된 게임 파일이 모두 이미 들어 있습니다",
          ". 다시 컴파일할 필요 없이 바로 플레이할 수 있습니다.",
          "\n\n출력 폴더 상태: 준비 완료",
          " - 새 파일로 다시 빌드하지 않는 한 재컴파일이 필요 없습니다.",
-         "복사: Super3D가 자체 사본을 보관하므로 원본을 이동하거나 삭제해도 계속 작동합니다. 현재 위치에서 사용: 복사하지 않지만 RomFS 폴더가 그 자리에 있어야 합니다.",
-         "복사: SuperWonders가 자체 사본(약 3.6 GB)을 보관하므로 원본을 이동하거나 삭제해도 계속 작동합니다. 현재 위치에서 사용: 복사하지 않지만 RomFS 폴더가 그 자리에 있어야 합니다.",
+         "복사: Jamboree Recomp가 자체 사본(약 5.4 GB)을 보관하므로 원본을 이동하거나 삭제해도 계속 작동합니다. 현재 위치에서 사용: 복사하지 않지만 RomFS 폴더가 그 자리에 있어야 합니다.",
          "필요한 모든 파일이 선택한 출력 폴더에 이미 있습니다. 재컴파일 없이 게임을 시작합니다.",
          "\n\n선택한 출력 폴더는 재컴파일 없이 바로 플레이할 수 있습니다.",
-         "선택한 출력 폴더에 SM3DW의 게임 코드를 빌드하고 셰이더를 변환합니다",
-         "선택한 출력 폴더에 Wonder의 게임 코드를 빌드하고 셰이더를 변환합니다 ",
+         "선택한 출력 폴더에 Jamboree의 게임 코드를 빌드하고 셰이더를 변환합니다 ",
          ". 이미 완료된 단계는 건너뜁니다.",
          "파일 관리자에서 현재 출력 폴더 열기:\n",
          "F2 PNG 스크린샷이 저장되는 폴더 열기:\n"},
         // 6: 日本語
-        {"Super3D が ExeFS と RomFS からコンパイルしたすべてのファイル（ゲームコード、シェーダー、展開ファイル）およびセーブデータと設定を保存する場所です。\n必要なファイルがすべて揃った出力フォルダーを選べば、再コンパイルは不要です。",
-         "SuperWonders が ExeFS と RomFS からコンパイルしたすべてのファイル（ゲームコード、シェーダー、展開ファイル）およびセーブデータと設定を保存する場所です。\n必要なファイルがすべて揃った出力フォルダーを選べば、再コンパイルは不要です。",
-         "\n\n状態: プレイ可能", "\n\n状態: ", "\n現在: ",
-         "お持ちのゲームの ExeFS フォルダー（バージョン 1.0.0 / 1.2.2）です。main と sdk が含まれます。",
-         "お持ちのゲームの ExeFS フォルダー（1.0.0 および 1.2.1 対応）です。main と sdk が含まれます。",
-         "\n\nバージョン: ", "お持ちのゲームの RomFS フォルダーです。",
-         "準備完了", " (準備完了)",
+        {"Jamboree Recomp が ExeFS と RomFS からコンパイルしたすべてのファイル（ゲームコード、シェーダー、展開ファイル）およびセーブデータと設定を保存する場所です。\n必要なファイルがすべて揃った出力フォルダーを選べば、再コンパイルは不要です。",
+         "\n\n状態: プレイ可能",
+         "\n\n状態: ",
+         "\n現在: ",
+         "お持ちのゲームの ExeFS フォルダー（2.3.0 対応）です。main と sdk が含まれます。",
+         "\n\nバージョン: ",
+         "お持ちのゲームの RomFS フォルダーです。",
+         "準備完了",
+         " (準備完了)",
          "選択した出力フォルダーにはコンパイル済みゲームファイルがすべて揃っています",
          "。再コンパイルは不要で、すぐにプレイできます。",
          "\n\n出力フォルダーの状態: 準備完了",
          " - 新しいファイルから再構築しない限り再コンパイル不要です。",
-         "コピー: Super3D 独自のコピーを保持するため、元のフォルダーを移動・削除しても動作します。この場所で使う: コピーせず、RomFS フォルダーが元の場所にある必要があります。",
-         "コピー: SuperWonders 独自のコピー（約 3.6 GB）を保持するため、元のフォルダーを移動・削除しても動作します。この場所で使う: コピーせず、RomFS フォルダーが元の場所にある必要があります。",
+         "コピー: Jamboree Recomp 独自のコピー（約 5.4 GB）を保持するため、元のフォルダーを移動・削除しても動作します。この場所で使う: コピーせず、RomFS フォルダーが元の場所にある必要があります。",
          "必要なファイルはすべて選択中の出力フォルダーにあります。再コンパイルせずにゲームを起動します。",
          "\n\n選択中の出力フォルダーは再コンパイルなしでプレイ可能です。",
-         "選択した出力フォルダーに SM3DW のゲームコードをビルドしシェーダーを変換します",
-         "選択した出力フォルダーに Wonder のゲームコードをビルドしシェーダーを変換します ",
+         "選択した出力フォルダーに Jamboree のゲームコードをビルドしシェーダーを変換します ",
          "。完了済みの手順はスキップされます。",
          "使用中の出力フォルダーをファイルマネージャーで開く:\n",
          "F2 の PNG スクリーンショット保存先フォルダーを開く:\n"},
         // 7: العربية
-        {"المكان الذي يضع فيه Super3D كل ما تم بناءه من ExeFS و RomFS (كود اللعبة، المظللات، الملفات المستخرجة)، بالإضافة إلى ملفات الحفظ والإعدادات.\nإذا اخترت مجلد إخراج يحتوي بالفعل على كل ما يلزم، فلن تحتاج لإعادة البناء.",
-         "المكان الذي يضع فيه SuperWonders كل ما تم بناءه من ExeFS و RomFS (كود اللعبة، المظللات، الملفات المستخرجة)، بالإضافة إلى ملفات الحفظ والإعدادات.\nإذا اخترت مجلد إخراج يحتوي بالفعل على كل ما يلزم، فلن تحتاج لإعادة البناء.",
-         "\n\nالحالة: جاهز للعب", "\n\nالحالة: ", "\nالحالي: ",
-         "مجلد ExeFS لنسختك الخاصة من اللعبة (الإصدار 1.0.0 / 1.2.2). يحتوي على main و sdk.",
-         "مجلد ExeFS لنسختك الخاصة من اللعبة (الإصداران 1.0.0 و 1.2.1 مدعومان). يحتوي على main و sdk.",
-         "\n\nالإصدار: ", "مجلد RomFS لنسختك الخاصة من اللعبة.",
-         "جاهز", " (جاهز)",
+        {"المكان الذي يضع فيه Jamboree Recomp كل ما تم بناءه من ExeFS و RomFS (كود اللعبة، المظللات، الملفات المستخرجة)، بالإضافة إلى ملفات الحفظ والإعدادات.\nإذا اخترت مجلد إخراج يحتوي بالفعل على كل ما يلزم، فلن تحتاج لإعادة البناء.",
+         "\n\nالحالة: جاهز للعب",
+         "\n\nالحالة: ",
+         "\nالحالي: ",
+         "مجلد ExeFS لنسختك الخاصة من اللعبة (الإصدار 2.3.0 مدعوم). يحتوي على main و sdk.",
+         "\n\nالإصدار: ",
+         "مجلد RomFS لنسختك الخاصة من اللعبة.",
+         "جاهز",
+         " (جاهز)",
          "يحتوي مجلد الإخراج المحدد بالفعل على جميع ملفات اللعبة المترجمة",
          ". لا يلزم إعادة الترجمة - يمكنك اللعب فوراً.",
          "\n\nحالة مجلد الإخراج: جاهز",
          " - لا يلزم إعادة البناء إلا إذا أعدت البناء من ملفات جديدة.",
-         "نسخ: يحتفظ Super3D بنسخته الخاصة، فيستمر بالعمل إذا نقلت نسختك أو حذفتها. استخدم في مكانه: بدون نسخ، لكن Super3D يحتاج بقاء مجلد RomFS في مكانه.",
-         "نسخ: يحتفظ SuperWonders بنسخته الخاصة (حوالي 3.6 غيغابايت)، فيستمر بالعمل إذا نقلت نسختك أو حذفتها. استخدم في مكانه: بدون نسخ، لكن SuperWonders يحتاج بقاء مجلد RomFS في مكانه.",
+         "نسخ: يحتفظ Jamboree Recomp بنسخته الخاصة (حوالي 5.4 غيغابايت)، فيستمر بالعمل إذا نقلت نسختك أو حذفتها. استخدم في مكانه: بدون نسخ، لكن Jamboree Recomp يحتاج بقاء مجلد RomFS في مكانه.",
          "كل ما يلزم موجود بالفعل في مجلد الإخراج المحدد. ابدأ اللعبة دون إعادة البناء.",
          "\n\nمجلد الإخراج المحدد جاهز للعب بالفعل دون إعادة البناء.",
-         "يبني كود اللعبة ويترجم المظللات لـ SM3DW",
-         "يبني كود اللعبة ويترجم المظللات لـ Wonder ",
+         "يبني كود اللعبة ويترجم المظللات لـ Jamboree ",
          " في مجلد الإخراج المحدد. يتم تخطي الخطوات المكتملة بالفعل.",
          "افتح مجلد الإخراج النشط في مدير الملفات:\n",
          "افتح المجلد الذي تُحفظ فيه لقطات شاشة F2 بصيغة PNG:\n"},
         // 8: Русский
-        {"Место, куда Super3D сохраняет всё собранное из ExeFS и RomFS (код игры, шейдеры, распакованные файлы), а также сохранения и настройки.\nЕсли выбрать папку вывода, где уже есть всё необходимое, перекомпиляция не потребуется.",
-         "Место, куда SuperWonders сохраняет всё собранное из ExeFS и RomFS (код игры, шейдеры, распакованные файлы), а также сохранения и настройки.\nЕсли выбрать папку вывода, где уже есть всё необходимое, перекомпиляция не потребуется.",
-         "\n\nСтатус: Готово к игре", "\n\nСтатус: ", "\nСейчас: ",
-         "Папка ExeFS вашей собственной копии игры (версии 1.0.0 / 1.2.2). Содержит main и sdk.",
-         "Папка ExeFS вашей собственной копии игры (поддерживаются 1.0.0 и 1.2.1). Содержит main и sdk.",
-         "\n\nВерсия: ", "Папка RomFS вашей собственной копии игры.",
-         "Готово", " (Готово)",
+        {"Место, куда Jamboree Recomp сохраняет всё собранное из ExeFS и RomFS (код игры, шейдеры, распакованные файлы), а также сохранения и настройки.\nЕсли выбрать папку вывода, где уже есть всё необходимое, перекомпиляция не потребуется.",
+         "\n\nСтатус: Готово к игре",
+         "\n\nСтатус: ",
+         "\nСейчас: ",
+         "Папка ExeFS вашей собственной копии игры (поддерживается 2.3.0). Содержит main и sdk.",
+         "\n\nВерсия: ",
+         "Папка RomFS вашей собственной копии игры.",
+         "Готово",
+         " (Готово)",
          "Выбранная папка вывода уже содержит все скомпилированные файлы игры",
          ". Перекомпиляция не нужна — можно играть сразу.",
          "\n\nСтатус папки вывода: Готово",
          " — перекомпиляция не нужна, если вы не пересобираете из новых файлов.",
-         "Копировать: Super3D хранит собственную копию и продолжит работать, даже если вы переместите или удалите свою. Использовать на месте: без копирования, но папка RomFS должна оставаться на месте.",
-         "Копировать: SuperWonders хранит собственную копию (около 3,6 ГБ) и продолжит работать, даже если вы переместите или удалите свою. Использовать на месте: без копирования, но папка RomFS должна оставаться на месте.",
+         "Копировать: Jamboree Recomp хранит собственную копию (около 5,4 ГБ) и продолжит работать, даже если вы переместите или удалите свою. Использовать на месте: без копирования, но папка RomFS должна оставаться на месте.",
          "Всё необходимое уже есть в выбранной папке вывода. Запустить игру без перекомпиляции.",
          "\n\nВыбранная папка вывода уже готова к игре без перекомпиляции.",
-         "Собирает код игры и транслирует шейдеры для SM3DW",
-         "Собирает код игры и транслирует шейдеры для Wonder ",
+         "Собирает код игры и транслирует шейдеры для Jamboree ",
          " в выбранную папку вывода. Уже выполненные шаги пропускаются.",
          "Открыть активную папку вывода в проводнике:\n",
          "Открыть папку, куда сохраняются PNG-скриншоты (F2):\n"},
         // 9: Türkçe
-        {"Super3D'nin ExeFS ve RomFS'den derlediği her şeyi (oyun kodu, gölgelendiriciler, çıkarılan dosyalar) ve kayıtlarınızla ayarlarınızı koyduğu yer.\nGerekli her şeyi zaten içeren bir çıktı klasörü seçerseniz yeniden derlemeniz gerekmez.",
-         "SuperWonders'ın ExeFS ve RomFS'den derlediği her şeyi (oyun kodu, gölgelendiriciler, çıkarılan dosyalar) ve kayıtlarınızla ayarlarınızı koyduğu yer.\nGerekli her şeyi zaten içeren bir çıktı klasörü seçerseniz yeniden derlemeniz gerekmez.",
-         "\n\nDurum: Oynamaya hazır", "\n\nDurum: ", "\nŞu an: ",
-         "Kendi oyun kopyanızın ExeFS klasörü (sürüm 1.0.0 / 1.2.2). main ve sdk dosyalarını içerir.",
-         "Kendi oyun kopyanızın ExeFS klasörü (1.0.0 ve 1.2.1 desteklenir). main ve sdk dosyalarını içerir.",
-         "\n\nSürüm: ", "Kendi oyun kopyanızın RomFS klasörü.",
-         "Hazır", " (Hazır)",
+        {"Jamboree Recomp'ın ExeFS ve RomFS'den derlediği her şeyi (oyun kodu, gölgelendiriciler, çıkarılan dosyalar) ve kayıtlarınızla ayarlarınızı koyduğu yer.\nGerekli her şeyi zaten içeren bir çıktı klasörü seçerseniz yeniden derlemeniz gerekmez.",
+         "\n\nDurum: Oynamaya hazır",
+         "\n\nDurum: ",
+         "\nŞu an: ",
+         "Kendi oyun kopyanızın ExeFS klasörü (2.3.0 desteklenir). main ve sdk dosyalarını içerir.",
+         "\n\nSürüm: ",
+         "Kendi oyun kopyanızın RomFS klasörü.",
+         "Hazır",
+         " (Hazır)",
          "Seçilen çıktı klasörü derlenmiş tüm oyun dosyalarını zaten içeriyor",
          ". Yeniden derleme gerekmez; hemen oynayabilirsiniz.",
          "\n\nÇıktı klasörü durumu: Hazır",
          " - yeni dosyalardan yeniden derlemediğiniz sürece yeniden derleme gerekmez.",
-         "Kopyala: Super3D kendi kopyasını tutar; sizinkini taşır veya silerseniz çalışmaya devam eder. Yerinde kullan: kopyalanmaz, ancak Super3D RomFS klasörünüzü yerinde ister.",
-         "Kopyala: SuperWonders kendi kopyasını (yaklaşık 3,6 GB) tutar; sizinkini taşır veya silerseniz çalışmaya devam eder. Yerinde kullan: kopyalanmaz, ancak SuperWonders RomFS klasörünüzü yerinde ister.",
+         "Kopyala: Jamboree Recomp kendi kopyasını (yaklaşık 5,4 GB) tutar; sizinkini taşır veya silerseniz çalışmaya devam eder. Yerinde kullan: kopyalanmaz, ancak Jamboree Recomp RomFS klasörünüzü yerinde ister.",
          "Gerekli her şey seçilen çıktı klasöründe zaten mevcut. Oyunu yeniden derlemeden başlatın.",
          "\n\nSeçtiğiniz çıktı klasörü yeniden derlemeden oynamaya zaten hazır.",
-         "Seçilen çıktı klasörüne SM3DW için oyun kodunu derler ve gölgelendiricileri çevirir",
-         "Seçilen çıktı klasörüne Wonder için oyun kodunu derler ve gölgelendiricileri çevirir ",
+         "Seçilen çıktı klasörüne Jamboree için oyun kodunu derler ve gölgelendiricileri çevirir ",
          ". Zaten tamamlanmış adımlar atlanır.",
          "Etkin çıktı klasörünü dosya yöneticinizde açın:\n",
          "F2 PNG ekran görüntülerinin kaydedildiği klasörü açın:\n"},
         // 10: Nederlands
-        {"Waar Super3D alles opslaat dat uit ExeFS en RomFS is gecompileerd (spelcode, shaders, uitgepakte bestanden), plus je opgeslagen spellen en instellingen.\nAls je een uitvoermap kiest die al alles bevat, hoef je niet opnieuw te compileren.",
-         "Waar SuperWonders alles opslaat dat uit ExeFS en RomFS is gecompileerd (spelcode, shaders, uitgepakte bestanden), plus je opgeslagen spellen en instellingen.\nAls je een uitvoermap kiest die al alles bevat, hoef je niet opnieuw te compileren.",
-         "\n\nStatus: Klaar om te spelen", "\n\nStatus: ", "\nNu: ",
-         "De ExeFS-map van je eigen kopie van het spel (versie 1.0.0 / 1.2.2). Bevat main en sdk.",
-         "De ExeFS-map van je eigen kopie van het spel (versies 1.0.0 en 1.2.1 ondersteund). Bevat main en sdk.",
-         "\n\nVersie: ", "De RomFS-map van je eigen kopie van het spel.",
-         "Gereed", " (Gereed)",
+        {"Waar Jamboree Recomp alles opslaat dat uit ExeFS en RomFS is gecompileerd (spelcode, shaders, uitgepakte bestanden), plus je opgeslagen spellen en instellingen.\nAls je een uitvoermap kiest die al alles bevat, hoef je niet opnieuw te compileren.",
+         "\n\nStatus: Klaar om te spelen",
+         "\n\nStatus: ",
+         "\nNu: ",
+         "De ExeFS-map van je eigen kopie van het spel (versie 2.3.0 ondersteund). Bevat main en sdk.",
+         "\n\nVersie: ",
+         "De RomFS-map van je eigen kopie van het spel.",
+         "Gereed",
+         " (Gereed)",
          "De geselecteerde uitvoermap bevat al alle gecompileerde spelbestanden",
          ". Opnieuw compileren is niet nodig – je kunt meteen spelen.",
          "\n\nStatus uitvoermap: Gereed",
          " – opnieuw compileren is niet nodig, tenzij je opnieuw bouwt vanaf nieuwe bestanden.",
-         "Kopiëren: Super3D bewaart een eigen kopie, dus het blijft werken als je de jouwe verplaatst of verwijdert. Ter plekke gebruiken: geen kopie, maar Super3D heeft je RomFS-map op zijn plek nodig.",
-         "Kopiëren: SuperWonders bewaart een eigen kopie (ongeveer 3,6 GB), dus het blijft werken als je de jouwe verplaatst of verwijdert. Ter plekke gebruiken: geen kopie, maar SuperWonders heeft je RomFS-map op zijn plek nodig.",
+         "Kopiëren: Jamboree Recomp bewaart een eigen kopie (ongeveer 5,4 GB), dus het blijft werken als je de jouwe verplaatst of verwijdert. Ter plekke gebruiken: geen kopie, maar Jamboree Recomp heeft je RomFS-map op zijn plek nodig.",
          "Alles wat nodig is staat al in de geselecteerde uitvoermap. Start het spel zonder opnieuw te compileren.",
          "\n\nDe geselecteerde uitvoermap is al klaar om te spelen zonder opnieuw te compileren.",
-         "Bouwt de spelcode en vertaalt shaders voor SM3DW",
-         "Bouwt de spelcode en vertaalt shaders voor Wonder ",
+         "Bouwt de spelcode en vertaalt shaders voor Jamboree ",
          " in de geselecteerde uitvoermap. Al voltooide stappen worden overgeslagen.",
          "Open de actieve uitvoermap in je bestandsbeheerder:\n",
          "Open de map waarin F2 PNG-screenshots worden opgeslagen:\n"},
         // 11: 简体中文
-        {"Super3D 保存从 ExeFS 和 RomFS 编译的全部内容（游戏代码、着色器、提取的文件）以及你的存档和设置的位置。\n如果你选择的输出文件夹已包含所需的一切，则无需重新编译。",
-         "SuperWonders 保存从 ExeFS 和 RomFS 编译的全部内容（游戏代码、着色器、提取的文件）以及你的存档和设置的位置。\n如果你选择的输出文件夹已包含所需的一切，则无需重新编译。",
-         "\n\n状态：已可游玩", "\n\n状态：", "\n当前：",
-         "你自己的游戏副本中的 ExeFS 文件夹（支持 1.0.0 / 1.2.2 版本），包含 main 和 sdk。",
-         "你自己的游戏副本中的 ExeFS 文件夹（支持 1.0.0 和 1.2.1 版本），包含 main 和 sdk。",
-         "\n\n版本：", "你自己的游戏副本中的 RomFS 文件夹。",
-         "就绪", "（就绪）",
+        {"Jamboree Recomp 保存从 ExeFS 和 RomFS 编译的全部内容（游戏代码、着色器、提取的文件）以及你的存档和设置的位置。\n如果你选择的输出文件夹已包含所需的一切，则无需重新编译。",
+         "\n\n状态：已可游玩",
+         "\n\n状态：",
+         "\n当前：",
+         "你自己的游戏副本中的 ExeFS 文件夹（支持 2.3.0 版本），包含 main 和 sdk。",
+         "\n\n版本：",
+         "你自己的游戏副本中的 RomFS 文件夹。",
+         "就绪",
+         "（就绪）",
          "所选输出文件夹已包含所有编译好的游戏文件",
          "。无需重新编译，可以立即开始游戏。",
          "\n\n输出文件夹状态：就绪",
          " - 除非从新文件重新构建，否则无需重新编译。",
-         "复制：Super3D 会保留自己的副本，即使你移动或删除原文件夹也能继续运行。原地使用：不复制，但需要你的 RomFS 文件夹保持在原位。",
-         "复制：SuperWonders 会保留自己的副本（约 3.6 GB），即使你移动或删除原文件夹也能继续运行。原地使用：不复制，但需要你的 RomFS 文件夹保持在原位。",
+         "复制：Jamboree Recomp 会保留自己的副本（约 5.4 GB），即使你移动或删除原文件夹也能继续运行。原地使用：不复制，但需要你的 RomFS 文件夹保持在原位。",
          "所选输出文件夹中已具备所需的一切。无需重新编译即可启动游戏。",
          "\n\n你选择的输出文件夹已就绪，无需重新编译即可游玩。",
-         "在所选输出文件夹中构建 SM3DW 游戏代码并转译着色器",
-         "在所选输出文件夹中构建 Wonder 游戏代码并转译着色器 ",
+         "在所选输出文件夹中构建 Jamboree 游戏代码并转译着色器 ",
          "。已完成的步骤将会跳过。",
          "在文件管理器中打开当前输出文件夹：\n",
          "打开保存 F2 PNG 截图的文件夹：\n"},
         // 12: 繁體中文
-        {"Super3D 儲存從 ExeFS 與 RomFS 編譯的所有內容（遊戲程式碼、著色器、擷取檔案）以及存檔與設定的位置。\n若你選擇的輸出資料夾已包含所需的一切，就不必重新編譯。",
-         "SuperWonders 儲存從 ExeFS 與 RomFS 編譯的所有內容（遊戲程式碼、著色器、擷取檔案）以及存檔與設定的位置。\n若你選擇的輸出資料夾已包含所需的一切，就不必重新編譯。",
-         "\n\n狀態：已可遊玩", "\n\n狀態：", "\n目前：",
-         "你自己的遊戲複本中的 ExeFS 資料夾（支援 1.0.0 / 1.2.2 版本），內含 main 與 sdk。",
-         "你自己的遊戲複本中的 ExeFS 資料夾（支援 1.0.0 與 1.2.1 版本），內含 main 與 sdk。",
-         "\n\n版本：", "你自己的遊戲複本中的 RomFS 資料夾。",
-         "就緒", "（就緒）",
+        {"Jamboree Recomp 儲存從 ExeFS 與 RomFS 編譯的所有內容（遊戲程式碼、著色器、擷取檔案）以及存檔與設定的位置。\n若你選擇的輸出資料夾已包含所需的一切，就不必重新編譯。",
+         "\n\n狀態：已可遊玩",
+         "\n\n狀態：",
+         "\n目前：",
+         "你自己的遊戲複本中的 ExeFS 資料夾（支援 2.3.0 版本），內含 main 與 sdk。",
+         "\n\n版本：",
+         "你自己的遊戲複本中的 RomFS 資料夾。",
+         "就緒",
+         "（就緒）",
          "所選輸出資料夾已包含所有編譯完成的遊戲檔案",
          "。無須重新編譯，可立即開始遊玩。",
          "\n\n輸出資料夾狀態：就緒",
          " - 除非使用新檔案重新建置，否則無須重新編譯。",
-         "複製：Super3D 會保留自己的複本，即使你移動或刪除原資料夾仍可正常運作。原地使用：不複製，但需要你的 RomFS 資料夾保留在原位。",
-         "複製：SuperWonders 會保留自己的複本（約 3.6 GB），即使你移動或刪除原資料夾仍可正常運作。原地使用：不複製，但需要你的 RomFS 資料夾保留在原位。",
+         "複製：Jamboree Recomp 會保留自己的複本（約 5.4 GB），即使你移動或刪除原資料夾仍可正常運作。原地使用：不複製，但需要你的 RomFS 資料夾保留在原位。",
          "所選輸出資料夾中已具備所需的一切。無須重新編譯即可啟動遊戲。",
          "\n\n你選擇的輸出資料夾已就緒，無須重新編譯即可遊玩。",
-         "在所選輸出資料夾中建置 SM3DW 遊戲程式碼並轉譯著色器",
-         "在所選輸出資料夾中建置 Wonder 遊戲程式碼並轉譯著色器 ",
+         "在所選輸出資料夾中建置 Jamboree 遊戲程式碼並轉譯著色器 ",
          "。已完成的步驟將會略過。",
          "在檔案管理員中開啟目前的輸出資料夾：\n",
          "開啟儲存 F2 PNG 截圖的資料夾：\n"},
@@ -1366,10 +1332,10 @@ void page_files() {
     rows::section(lt(LtYourGameFiles));
     const std::string cur_out = plat::data_root();
     const std::string out_val = fit_path(cur_out, lt(LtOutputFolder));
-    std::string out_desc = ft.out_desc_w;
+    std::string out_desc = ft.out_desc;
     if (g->status.ready == Ready::Yes) {
         out_desc += ft.status_ready +
-                    (g->status.installed_version.empty() ? std::string() : " (Wonder " + g->status.installed_version + ")");
+                    (g->status.installed_version.empty() ? std::string() : " (" + g->status.installed_version + ")");
     } else {
         out_desc += ft.status_prefix + g->status.why;
     }
@@ -1378,7 +1344,7 @@ void page_files() {
         browse_open(3);
 
     const std::string exefs = g->config.exefs.empty() ? lt(LtChoose) : fit_path(g->config.exefs, lt(LtExeFS));
-    std::string exefs_desc = ft.exefs_desc_w;
+    std::string exefs_desc = ft.exefs_desc;
     if (!g->config.exefs.empty()) {
         exefs_desc += ft.ver_prefix + g->exefs_info.summary;
         if (!g->exefs_info.build_id.empty()) exefs_desc += "\nBuild ID: " + g->exefs_info.build_id.substr(0, 16);
@@ -1412,7 +1378,7 @@ void page_files() {
     const char* const modes[] = {lt(LtUseInPlace), lt(LtCopyIt)};
     // Both RomFS rows share a translated label, so give the storage mode its own ID scope.
     ImGui::PushID("romfs-storage-mode");
-    rows::choice(lt(LtRomFSFolder), &g->config.romfs_copy, modes, 2, 1, ft.storage_desc_w);
+    rows::choice(lt(LtRomFSFolder), &g->config.romfs_copy, modes, 2, 1, ft.storage_desc);
     ImGui::PopID();
 
     rows::section(lt(LtSetUp));
@@ -1426,7 +1392,7 @@ void page_files() {
         if (ready)
             why += ft.already_ready;
     } else {
-        why = std::string(ft.build_w) + g->exefs_info.version + ft.build_suffix;
+        why = std::string(ft.build) + g->exefs_info.version + ft.build_suffix;
     }
     if (!pair_ok) rows::disable_next();
     if (rows::action(ready ? lt(LtSetUpAgain) : lt(LtSetUpGameFiles), "", why.c_str(), true, pair_ok && !ready))
@@ -1920,7 +1886,7 @@ void profile_dialog(bool open) {
         ImGui::Dummy({0, 2 * k});
         if (detected_saves.empty()) {
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(th.text_dim));
-            ImGui::TextWrapped("No Eden or Ryubing Wonder saves found automatically.");
+            ImGui::TextWrapped("No Eden or Ryubing saves found automatically.");
             ImGui::PopStyleColor();
         } else {
             for (int i = 0; i < int(detected_saves.size()); ++i) {
@@ -1946,7 +1912,7 @@ void profile_dialog(bool open) {
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(ui::mix(th.card, th.accent, 0.25f)));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(th.card));
         if (ImGui::Button("Choose save folder...", {0, 38 * k})) {
-            plat::pick_folder("Select emulator save folder (containing *.sav)", import_folder, [](std::string p) {
+            plat::pick_folder("Select emulator save folder (containing bqSaveData)", import_folder, [](std::string p) {
                 std::lock_guard lk(import_lock);
                 picked_import_folder = std::move(p);
             });
@@ -2256,7 +2222,7 @@ void page_quit() {
     const int lang = std::clamp(overlay::menu_language(), 0, 12);
     rows::begin("##quit", ImGui::GetContentRegionAvail().y);
     rows::section(lt(LtQuit));
-    if (rows::action(lt(LtQuitSuperWonders), "", kQuitDesc[lang], true)) g->quit = true;
+    if (rows::action(lt(LtQuitApp), "", kQuitDesc[lang], true)) g->quit = true;
     rows::end();
 }
 
@@ -2535,117 +2501,6 @@ void astc_bc3_notice_dialog(float w, float h, float k) {
     ImGui::PopStyleVar(3);
 }
 
-struct LangWarningText {
-    const char* title;
-    const char* body_fmt;
-    const char* dismiss;
-};
-constexpr LangWarningText kLangWarningText[13] = {
-    {"Unsupported Game Language",
-     "Thai and Polski are only supported in Super Mario Bros. Wonder 1.2.1, not in your selected version (%s).\n\n"
-     "Please choose another game language in Settings, or set up version 1.2.1.",
-     "Dismiss"},
-    {"Lingua di gioco non supportata",
-     "Le lingue Thai e Polski sono supportate solo nella versione 1.2.1 di Super Mario Bros. Wonder, non nella "
-     "versione selezionata (%s).\n\nSeleziona un'altra lingua di gioco nelle Impostazioni oppure configura la "
-     "versione 1.2.1.",
-     "Ignora"},
-    {"Nicht unterstutzte Spielsprache",
-     "Thai und Polski werden nur in Super Mario Bros. Wonder 1.2.1 unterstutzt, nicht in der ausgewahlten Version "
-     "(%s).\n\nBitte wahle in den Einstellungen eine andere Spielsprache oder richte Version 1.2.1 ein.",
-     "Schliessen"},
-    {"Langue du jeu non prise en charge",
-     "Thai et Polski ne sont pris en charge que dans Super Mario Bros. Wonder 1.2.1, pas dans votre version "
-     "selectionnee (%s).\n\nVeuillez choisir une autre langue dans les Parametres ou configurer la version 1.2.1.",
-     "Ignorer"},
-    {"Idioma del juego no compatible",
-     "Thai y Polski solo son compatibles con Super Mario Bros. Wonder 1.2.1, no con la version seleccionada (%s).\n\n"
-     "Elige otro idioma del juego en Ajustes o configura la version 1.2.1.",
-     "Descartar"},
-    {"지원되지 않는 게임 언어",
-     "Thai 및 Polski 언어는 Super Mario Bros. Wonder 1.2.1에서만 지원되며, 현재 선택된 버전(%s)에서는 지원되지 "
-     "않습니다.\n\n설정에서 다른 게임 언어를 선택하거나 1.2.1 버전을 설정해 주세요.",
-     "닫기"},
-    {"未対応のゲーム言語",
-     "Thai および Polski は Super Mario Bros. Wonder 1.2.1 のみでサポートされており、選択中のバージョン (%s) では"
-     "利用できません。\n\n設定で別のゲーム言語を選ぶか、1.2.1 をセットアップしてください。",
-     "閉じる"},
-    {"لغة اللعبة غير مدعومة",
-     "تتوفر لغتا Thai وPolski في Super Mario Bros. Wonder 1.2.1 فقط، وليستا مدعومتين في الإصدار المحدد (%s).\n\n"
-     "يرجى اختيار لغة أخرى من الإعدادات أو إعداد الإصدار 1.2.1.",
-     "تجاهل"},
-    {"Язык игры не поддерживается",
-     "Языки Thai и Polski поддерживаются только в Super Mario Bros. Wonder 1.2.1 и не работают в выбранной версии "
-     "(%s).\n\nВыберите другой язык игры в настройках или установите версию 1.2.1.",
-     "Закрыть"},
-    {"Desteklenmeyen Oyun Dili",
-     "Thai ve Polski yalnizca Super Mario Bros. Wonder 1.2.1 surumunde desteklenir; secili surumde (%s) desteklenmez."
-     "\n\nLutfen Ayarlar'dan baska bir oyun dili secin veya 1.2.1 surumunu kurun.",
-     "Kapat"},
-    {"Niet-ondersteunde speltaal",
-     "Thai en Polski worden alleen ondersteund in Super Mario Bros. Wonder 1.2.1, niet in de geselecteerde versie "
-     "(%s).\n\nKies een andere speltaal in Instellingen of stel versie 1.2.1 in.",
-     "Negeren"},
-    {"不支持的游戏语言",
-     "Thai 和 Polski 仅支持 Super Mario Bros. Wonder 1.2.1，不支持当前所选版本 (%s)。\n\n"
-     "请在设置中选择其他游戏语言，或配置 1.2.1 版本。",
-     "关闭"},
-    {"不支援的遊戲語言",
-     "Thai 與 Polski 僅支援 Super Mario Bros. Wonder 1.2.1，不支援目前所選版本 (%s)。\n\n"
-     "請在設定中選擇其他遊戲語言，或配置 1.2.1 版本。",
-     "關閉"},
-};
-
-void unsupported_language_warning_dialog(float w, float h, float k) {
-    if (g->open_lang_warning) {
-        ImGui::OpenPopup("##unsupported_game_language_warning");
-        g->open_lang_warning = false;
-    }
-
-    const int lang = std::clamp(overlay::menu_language(), 0, 12);
-    const LangWarningText& t = kLangWarningText[lang];
-    const ui::Theme& th = ui::theme();
-    ImGui::SetNextWindowPos({w * 0.5f, h * 0.5f}, ImGuiCond_Appearing, {0.5f, 0.5f});
-    ImGui::SetNextWindowSize({std::min(w * 0.85f, 660 * k), 0}, ImGuiCond_Always);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {28 * k, 24 * k});
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14 * k);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8 * k);
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::ColorConvertU32ToFloat4(th.card));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(th.warn));
-    const bool open = ImGui::BeginPopupModal(
-        "##unsupported_game_language_warning", nullptr,
-        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-    if (open) {
-        const char* ver = g->status.installed_version.empty() ? "unknown" : g->status.installed_version.c_str();
-        char body[512];
-        std::snprintf(body, sizeof body, t.body_fmt, ver);
-
-        ImGui::PushFont(ui::title());
-        ImGui::SetWindowFontScale(0.62f);
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(th.warn));
-        ImGui::TextUnformatted(t.title);
-        ImGui::PopStyleColor();
-        ImGui::SetWindowFontScale(1.0f);
-        ImGui::PopFont();
-        ImGui::Dummy({0, 8 * k});
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(th.text));
-        ImGui::PushTextWrapPos(ImGui::GetWindowWidth() - 28 * k);
-        ImGui::TextUnformatted(body);
-        ImGui::PopTextWrapPos();
-        ImGui::PopStyleColor();
-        ImGui::Dummy({0, 18 * k});
-
-        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(th.accent));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(th.accent2));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::ColorConvertU32ToFloat4(th.accent));
-        if (ImGui::Button(t.dismiss, {0, 44 * k})) ImGui::CloseCurrentPopup();
-        ImGui::PopStyleColor(3);
-        ImGui::EndPopup();
-    }
-    ImGui::PopStyleColor(2);
-    ImGui::PopStyleVar(3);
-}
-
 void screen(float w, float h) {
     if (!g) return;
     if (g->follow_hold > 0) g->follow_hold--;
@@ -2711,13 +2566,13 @@ void screen(float w, float h) {
     ImGui::PushFont(ui::title());
     ImGui::SetWindowFontScale(1.05f);
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(th.text));
-    ImGui::TextUnformatted("SUPERWONDERS");
+    ImGui::TextUnformatted("JAMBOREE RECOMP");
     ImGui::PopStyleColor();
     ImGui::SetWindowFontScale(1.0f);
     ImGui::PopFont();
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(th.text_dim));
     ImGui::SetWindowFontScale(0.86f);
-    ImGui::TextUnformatted(g->config_mode ? "Super Mario Bros. Wonder  ·  Configuration" : "Super Mario Bros. Wonder");
+    ImGui::TextUnformatted(g->config_mode ? "Super Mario Party Jamboree  ·  Configuration" : "Super Mario Party Jamboree");
     ImGui::SetWindowFontScale(1.0f);
     ImGui::PopStyleColor();
     ImGui::EndGroup();
@@ -2857,7 +2712,6 @@ void screen(float w, float h) {
             case PageFiles: page_files(); break;
             case PageSettings: page_settings(); break;
             case PageMods: page_mods(); break;
-            case PageUpdates: page_updates(g_k); break;
             default: page_quit(); break;
         }
         ImGui::EndChild();
@@ -2868,19 +2722,9 @@ void screen(float w, float h) {
     ui::hints(dl, w * 0.5f, h - margin * 0.7f, 34 * k, hints, 5);
     low_vram_warning_dialog(w, h, k);
     astc_bc3_notice_dialog(w, h, k);
-    draw_whats_new_dialog(w, h, k);
-    unsupported_language_warning_dialog(w, h, k);
     ImGui::End();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
-
-    if (draw_update_available_banner(w, top, margin, k, g->page == PageUpdates)) {
-        g->page = PageUpdates;
-        g->browse = 0;
-        g->focus_list = false;
-        rows::focus_first();
-        log("launcher: page Updates (from update banner)");
-    }
 
     // The controller, by the player's own bindings (the pad as the overlay saw it: NpadButton bits), and the keys.
     const uint64_t pad = overlay::pad_buttons(), pressed = pad & ~g->pad_before;
@@ -2916,11 +2760,11 @@ bool wanted(const std::vector<std::string>& args, bool& config_mode) {
     if (length && length < path.size()) {
         path.resize(length);
         const auto name = fs::path(path).filename().wstring();
-        if (_wcsicmp(name.c_str(), L"wonder.exe") == 0 && !config_mode) return false;
+        if (_wcsicmp(name.c_str(), L"jamboree.exe") == 0 && !config_mode) return false;
     }
 #else
     const fs::path self = self_exe_path();
-    if (!self.empty() && self.filename() == "wonder" && !config_mode && file(self.parent_path() / "wonder-launcher"))
+    if (!self.empty() && self.filename() == "jamboree" && !config_mode && file(self.parent_path() / "jamboree-launcher"))
         return false;
 #endif
     auto env_on = [](const char* n) {
@@ -2934,34 +2778,6 @@ bool wanted(const std::vector<std::string>& args, bool& config_mode) {
 
 }  // namespace
 
-void prepare_ultrawide_layouts() {
-    const char* profile = std::getenv("NX_ASPECT_PROFILE");
-    if (!profile || (std::strcmp(profile, "21:9") != 0 && std::strcmp(profile, "32:9") != 0 && std::strcmp(profile, "48:9") != 0)) return;
-    const Kit kit = find_kit();
-    fs::path root = u8(kit.script).parent_path();
-    fs::path script = root / "tools" / "wonder_uw_prepare.py";
-    if (!file(script)) script = root / "wonder_uw_prepare.py";
-    if (kit.python.empty() || !file(script)) {
-        log("ultrawide: missing layout preparation tools");
-#if defined(_WIN32)
-        MessageBoxA(nullptr, "Ultrawide setup tools are missing. Repair or reinstall the game-build kit.",
-                    "SuperWonders - Ultrawide setup", MB_OK | MB_ICONERROR);
-#endif
-        plat::exit_process(1);
-    }
-    Job job;
-    job.start({kit.python, "-u", str(script), "--data-root", plat::data_root()});
-    while (job.running) plat::sleep_ns(50'000'000);
-    if (job.result != 0) {
-        log("ultrawide: layout preparation failed (%d)", int(job.result));
-#if defined(_WIN32)
-        MessageBoxA(nullptr, "Could not prepare ultrawide layouts from your game files. See data/nx.log for details.",
-                    "SuperWonders - Ultrawide setup", MB_OK | MB_ICONERROR);
-#endif
-        plat::exit_process(1);
-    }
-}
-
 void run() {
     if (!overlay::enabled()) return;
     bool config_mode = false;
@@ -2973,28 +2789,14 @@ void run() {
         const DWORD length = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
         if ((!headless || !*headless || std::strcmp(headless, "0") == 0) && length && length < path.size()) {
             path.resize(length);
-            if (_wcsicmp(fs::path(path).filename().c_str(), L"wonder.exe") == 0) {
+            if (_wcsicmp(fs::path(path).filename().c_str(), L"jamboree.exe") == 0) {
                 const Status status = check_status(find_kit());
                 overlay::set_game_version(status.installed_version);
                 if (status.ready != Ready::Yes) {
                     log("game: cannot start: %s", status.why.c_str());
                     const std::string message = status.why +
-                        "\n\nOpen wonder-launcher.exe, select your game files and complete Set up game files.";
-                    MessageBoxA(nullptr, message.c_str(), "SuperWonders - Game setup required", MB_OK | MB_ICONINFORMATION);
-                    plat::exit_process(1);
-                }
-                if (overlay::game_language() >= 16 && status.installed_version != "1.2.1") {
-                    const LangWarningText& t = kLangWarningText[std::clamp(overlay::menu_language(), 0, 12)];
-                    const char* ver = status.installed_version.empty() ? "unknown" : status.installed_version.c_str();
-                    char body[512];
-                    std::snprintf(body, sizeof body, t.body_fmt, ver);
-                    auto to_wide = [](const char* s) {
-                        int wn = MultiByteToWideChar(CP_UTF8, 0, s, -1, nullptr, 0);
-                        std::wstring out(size_t(std::max(1, wn)) - 1, L'\0');
-                        MultiByteToWideChar(CP_UTF8, 0, s, -1, out.data(), wn);
-                        return out;
-                    };
-                    MessageBoxW(nullptr, to_wide(body).c_str(), to_wide(t.title).c_str(), MB_OK | MB_ICONWARNING);
+                        "\n\nOpen jamboree-launcher.exe, select your game files and complete Set up game files.";
+                    MessageBoxA(nullptr, message.c_str(), "Jamboree Recomp - Game setup required", MB_OK | MB_ICONINFORMATION);
                     plat::exit_process(1);
                 }
             }
@@ -3003,24 +2805,16 @@ void run() {
         const char* headless = std::getenv("NX_HEADLESS");
         const fs::path self = self_exe_path();
         if ((!headless || !*headless || std::strcmp(headless, "0") == 0) && !self.empty() &&
-            self.filename() == "wonder" && file(self.parent_path() / "wonder-launcher")) {
+            self.filename() == "jamboree" && file(self.parent_path() / "jamboree-launcher")) {
             const Status status = check_status(find_kit());
             overlay::set_game_version(status.installed_version);
             if (status.ready != Ready::Yes) {
                 log("game: cannot start: %s", status.why.c_str());
                 std::fprintf(
                     stderr,
-                    "SuperWonders - Game setup required\n%s\n\nOpen wonder-launcher, select your game files and "
+                    "Jamboree Recomp - Game setup required\n%s\n\nOpen jamboree-launcher, select your game files and "
                     "complete Set up game files.\n",
                     status.why.c_str());
-                plat::exit_process(1);
-            }
-            if (overlay::game_language() >= 16 && status.installed_version != "1.2.1") {
-                const LangWarningText& t = kLangWarningText[std::clamp(overlay::menu_language(), 0, 12)];
-                const char* ver = status.installed_version.empty() ? "unknown" : status.installed_version.c_str();
-                char body[512];
-                std::snprintf(body, sizeof body, t.body_fmt, ver);
-                std::fprintf(stderr, "%s\n%s\n", t.title, body);
                 plat::exit_process(1);
             }
         }
@@ -3046,7 +2840,6 @@ void run() {
     g->config = load_config();
     g->config_mode = config_mode;
     refresh_status();
-    updates_init(config_mode);
     // A regular launch always opens the launcher; RecompLauncher uses --play to bypass it.
     log("launcher: shown (%s; %s; kit %s)", config_mode ? "configuration" : "setup",
         g->status.why.empty() ? "ready" : g->status.why.c_str(), g->kit.script.empty() ? "none" : g->kit.script.c_str());
@@ -3077,7 +2870,7 @@ void run() {
         plat::read_pad(pad);  // (feeds the overlay's controller navigation: overlay::filter_pad)
         if (tour) {
             const int step = int(frames / uint64_t(tour));
-            if (step < kPages - 1) g->page = step;  // (not Quit)
+            if (step < kPages - 1 && g->page != step) g->page = step, g->focus_list = true, g->follow_hold = 3;  // (not Quit)
             if (step == kPages - 1 && !overlay::is_open()) g->page = PageSettings, overlay::toggle();
             if (step == kPages) {  // the setup card at 62%, its sheen sweeping
                 if (overlay::is_open()) overlay::toggle();
@@ -3086,7 +2879,7 @@ void run() {
                 std::lock_guard lk(g->job.lock);
                 g->job.what = "Translating the shaders";
             }
-            if (step > kPages && !updates_busy()) plat::exit_process(0);  // (an update finishes first)
+            if (step > kPages) plat::exit_process(0);
         }
         if (!nvn::present_ui_frame()) plat::sleep_ns(16'000'000);
         frames++;
@@ -3097,23 +2890,18 @@ void run() {
         if (g->play && !g->job.running) {
             refresh_status();
             if (g->status.ready == Ready::Yes) {
-                if (overlay::game_language() >= 16 && g->status.installed_version != "1.2.1") {
-                    g->play = false;
-                    g->open_lang_warning = true;
-                    continue;
-                }
 #if defined(_WIN32)
                 std::wstring self(32768, L'\0');
                 DWORD n = GetModuleFileNameW(nullptr, self.data(), DWORD(self.size()));
                 if (n && n < self.size()) {
                     self.resize(n);
-                    if (_wcsicmp(fs::path(self).filename().c_str(), L"wonder-launcher.exe") == 0) {
+                    if (_wcsicmp(fs::path(self).filename().c_str(), L"jamboree-launcher.exe") == 0) {
                         const std::string root_utf8 = plat::data_root();
                         int wn = MultiByteToWideChar(CP_UTF8, 0, root_utf8.c_str(), -1, nullptr, 0);
                         std::wstring root_w(size_t(std::max(1, wn)) - 1, L'\0');
                         MultiByteToWideChar(CP_UTF8, 0, root_utf8.c_str(), -1, root_w.data(), wn);
                         SetEnvironmentVariableW(L"NX_DATA_ROOT", root_w.c_str());
-                        const std::wstring game = (fs::path(self).parent_path() / L"wonder.exe").wstring();
+                        const std::wstring game = (fs::path(self).parent_path() / L"jamboree.exe").wstring();
                         std::wstring command = L"\"" + game + L"\" --play";
                         STARTUPINFOW si{};
                         si.cb = sizeof(si);
@@ -3123,25 +2911,25 @@ void run() {
                             CloseHandle(pi.hProcess);
                             plat::exit_process(0);
                         }
-                        log("launcher: could not start wonder.exe (Windows error %lu)", GetLastError());
-                        ui::notify("Could not start wonder.exe. Check that it is in the same folder as the launcher.");
+                        log("launcher: could not start jamboree.exe (Windows error %lu)", GetLastError());
+                        ui::notify("Could not start jamboree.exe. Check that it is in the same folder as the launcher.");
                         g->play = false;
                         continue;
                     }
                 }
 #else
                 const fs::path self = self_exe_path();
-                if (!self.empty() && self.filename() == "wonder-launcher") {
-                    const fs::path game = self.parent_path() / "wonder";
+                if (!self.empty() && self.filename() == "jamboree-launcher") {
+                    const fs::path game = self.parent_path() / "jamboree";
                     if (file(game)) {
                         setenv("NX_DATA_ROOT", plat::data_root().c_str(), 1);
                         const std::string game_s = str(game);
-                        char arg0[] = "wonder";
+                        char arg0[] = "jamboree";
                         char arg1[] = "--play";
                         char* argv[] = {arg0, arg1, nullptr};
                         execv(game_s.c_str(), argv);
-                        log("launcher: could not start wonder (errno %d)", errno);
-                        ui::notify("Could not start wonder. Check that it is in the same folder as the launcher.");
+                        log("launcher: could not start jamboree (errno %d)", errno);
+                        ui::notify("Could not start jamboree. Check that it is in the same folder as the launcher.");
                         g->play = false;
                         continue;
                     }

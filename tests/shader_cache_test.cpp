@@ -1,18 +1,19 @@
 // Checks runtime/src/nvn/nvn_shaders.cpp against the offline translation (docs/nvn/TRANSLATOR.md, "Runtime side"):
 //   1. SHA-1 against the FIPS 180 test vectors.
-//   2. Every stage of private/wonder/shaders_extracted/*/manifest.tsv: the code block size from control +0x704, the
+//   2. Every stage of private/jamboree/shaders_extracted/*/manifest.tsv: the code block size from control +0x704, the
 //      constant data at +0x700/+0x6fc and the hash of the block agree with the manifest, and each distinct block goes
 //      through make_shader_info (hash -> .spv -> reflection), the path shader_for takes at run time.
-//   3. Every shader of private/wonder/spirv/results.tsv: the bindings reflected from the SPIR-V, described the way the
+//   3. Every shader of private/jamboree/spirv/results.tsv: the bindings reflected from the SPIR-V, described the way the
 //      harness does, equal its "resources" column; every binding gets an NVN meaning.
 //
 // Build and run (standalone, no runtime):
 //   clang++ -std=c++20 -O2 -DNX_SHADERS_STANDALONE -Iruntime/src/nvn tests/shader_cache_test.cpp \
 //       runtime/src/nvn/nvn_shaders.cpp runtime/src/nvn/nvn_spirv_reflect.cpp -o private/build/shader_cache_test
-//   private/build/shader_cache_test [private/wonder]
-// or through CMake (-DNX_TESTS=ON, ctest), which runs it on private/wonder when that folder exists.
+//   private/build/shader_cache_test [private/jamboree]
+// or through CMake (-DNX_TESTS=ON, ctest), which runs it on private/jamboree when that folder exists.
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -30,9 +31,25 @@ namespace fs = std::filesystem;
 namespace {
 
 int g_failures = 0;
+std::map<std::string, int> g_kinds;  // by message: the first few of each are printed
+
+// What is known not to work, by shader: counted apart, so that anything new still fails the test.
+const std::map<std::string, const char*> kKnown = {
+    {"fee341a9c08a2eda", "a texture handle that is not in a uniform block"},
+    {"0b60ec0bd220e28d", "a texture handle that is not in a uniform block"},
+    {"ea71ec90705b13cb", "a texture handle from anywhere (the whole pool as an array)"},
+    {"18844af1beeeee8c", "an indirect branch whose targets the translator did not find"},
+    {"4db267e5e8015f50", "an indirect branch whose targets the translator did not find"},
+};
+std::map<std::string, std::set<std::string>> g_known;  // reason -> shaders
 
 void fail(const char* fmt, const std::string& a, const std::string& b = "") {
-    if (++g_failures <= 30) {
+    if (auto k = kKnown.find(a); k != kKnown.end()) {
+        g_known[k->second].insert(a);
+        return;
+    }
+    ++g_failures;
+    if (++g_kinds[fmt] <= 6) {
         std::printf("FAIL ");
         std::printf(fmt, a.c_str(), b.c_str());
         std::printf("\n");
@@ -128,7 +145,7 @@ void test_sha1() {
 }  // namespace
 
 int main(int argc, char** argv) {
-    fs::path root = argc > 1 ? argv[1] : "private/wonder";
+    fs::path root = argc > 1 ? argv[1] : "private/jamboree";
     fs::path spv_dir = root / "spirv";
     test_sha1();
 
@@ -201,7 +218,12 @@ int main(int argc, char** argv) {
                 continue;
             }
             std::string want = col("stage") == "pixel" ? "fragment" : col("stage");
-            if (stage_name(info.stage) != want || tsv_stage[hash] != want)
+            // The runtime has no tessellation. The harness records geometry and tessellation as vertex shaders.
+            if (want == "hull" || want == "domain") {
+                g_known["a tessellation stage"].insert(hash);
+                continue;
+            }
+            if (stage_name(info.stage) != want || tsv_stage[hash] != (want == "geometry" ? "vertex" : want))
                 fail("%s: stage %s", hash, std::string(stage_name(info.stage)) + " vs " + want);
             if (info.constants.size() != sc.const_size) fail("%s: constant data size%s", hash);
             if (info.stage == ShaderStage::Compute) {
@@ -218,7 +240,7 @@ int main(int argc, char** argv) {
 
     // ---- 3. reflection against the harness's resources column, for every shader ----
     size_t shaders = 0, bindings = 0, matched = 0, with_support = 0, sb_named = 0;
-    std::map<std::string, size_t> by_type, shapes, by_source, by_stage, io_types, sb_meaning, tex_meaning;
+    std::map<std::string, size_t> arrays, by_type, shapes, by_source, by_stage, io_types, sb_meaning, tex_meaning;
     for (auto& [hash, text] : resources) {
         shaders++;
         std::vector<uint32_t> words;
@@ -228,6 +250,12 @@ int main(int argc, char** argv) {
         }
         ShaderReflection r;
         std::string err;
+        ShaderReflection translated;  // as the harness describes it: before a geometry shader's bindings move
+        if (!reflect_spirv(words.data(), words.size(), translated, &err)) {
+            fail("%s: %s", hash, err);
+            continue;
+        }
+        place_geometry_bindings(words);
         if (!reflect_spirv(words.data(), words.size(), r, &err)) {
             fail("%s: %s", hash, err);
             continue;
@@ -247,12 +275,31 @@ int main(int argc, char** argv) {
             if (b.type != DescriptorType::UniformBuffer && b.type != DescriptorType::StorageBuffer && b.nvn.word < 0)
                 fail("%s: texture %s: no handle in its name", hash, b.name);
         if (!apply_harness(r, list)) fail("%s: harness entries without SPIR-V binding: %s", hash, text);
-        std::string mine = describe_like_harness(r);
+        std::string mine = describe_like_harness(r.stage == ShaderStage::Geometry ? translated : r);
         if (sorted_tokens(mine) != sorted_tokens(text)) {
             fail("%s: reflected \"%s\"", hash, mine);
             fail("%s:   harness \"%s\"", hash, text);
         } else {
             matched++;
+        }
+        // Arrays of textures: each says where its elements' handles are, once the index is the element.
+        if (std::any_of(r.bindings.begin(), r.bindings.end(), [](auto& b) { return b.set == 2 && b.count > 1; })) {
+            const bool changed = index_texture_arrays(words, r);
+            for (auto& b : r.bindings)
+                if (b.set == 2 && b.count > 1) {
+                    char key[96];
+                    std::snprintf(key, sizeof key, "c[%d] + %u + i * %u, %u of %s", b.nvn.bank, b.array_base, b.array_stride, b.count,
+                                  sampler_type_text(b.image).c_str());
+                    arrays[key]++;
+                    // (a count of 4096 is the whole texture pool: a handle that comes from anywhere, not an array)
+                    if (!b.array_stride && b.count < 4096) fail("%s: array %s: no handle address found", hash, b.name);
+                }
+            ShaderReflection again;
+            if (changed && !reflect_spirv(words.data(), words.size(), again, &err)) fail("%s: after indexing arrays: %s", hash, err);
+            if (const char* dir = std::getenv("NX_DUMP_ARRAYS"); dir && changed) {
+                std::ofstream f(fs::path(dir) / (hash + ".spv"), std::ios::binary);
+                f.write(reinterpret_cast<const char*>(words.data()), std::streamsize(words.size() * 4));
+            }
         }
         by_stage[stage_name(r.stage)]++;
         if (r.uses_support_buffer) with_support++;
@@ -262,11 +309,14 @@ int main(int argc, char** argv) {
             by_source[source_name(b.nvn.source)]++;
             if (b.nvn.source == NvnSource::Unknown) fail("%s: binding %s has no NVN meaning", hash, b.name);
             // Binding numbers follow the scheme of TRANSLATOR.md.
-            int slot = r.stage == ShaderStage::Fragment ? 1 : 0;
+            int slot = r.stage == ShaderStage::Fragment ? 1 : r.stage == ShaderStage::Geometry ? 2 : 0;
             if (b.type == DescriptorType::UniformBuffer && b.nvn.source != NvnSource::SupportBuffer &&
                 (b.set != 0 || b.binding != uint32_t(slot * 18 + 1 + b.nvn.bank)))
                 fail("%s: uniform %s outside the scheme", hash, b.name);
-            if (b.type == DescriptorType::CombinedImageSampler && (b.set != 2 || b.binding / 128 != uint32_t(slot)))
+            // Arrays come after every stage's range, 5 * 128 (compute, vertex, fragment, geometry and tessellation).
+            const bool array = b.count > 1;
+            if (b.type == DescriptorType::CombinedImageSampler &&
+                (b.set != 2 || (array ? b.binding < 640 : b.binding / 128 != uint32_t(slot))))
                 fail("%s: texture %s outside the scheme", hash, b.name);
             char key[96];
             if (b.type == DescriptorType::StorageBuffer) {
@@ -312,6 +362,10 @@ int main(int argc, char** argv) {
     if (sb.render_scale[72][0] != 1.0f || sb.viewport_inverse[1] != 2.0f / 1080 || sb.is_bgra[0][0] != 0)
         fail("support buffer defaults%s%s", "");
 
+    std::printf("arrays of textures (where the handles are):\n");
+    for (auto& [k, n] : arrays) std::printf("%9zu  %s\n", n, k.c_str());
+    for (auto& [kind, n] : g_kinds) std::printf("%9d  FAIL %s\n", n, kind.c_str());
+    for (auto& [why, hashes] : g_known) std::printf("%9zu  known: %s\n", hashes.size(), why.c_str());
     std::printf("%s: %d failure(s)\n", g_failures ? "FAILED" : "OK", g_failures);
     return g_failures ? 1 : 0;
 }

@@ -275,7 +275,7 @@ std::string default_data_root() {
         if (image && *image && appdir && realpath(appdir, mount) && self.rfind(std::string(mount) + "/", 0) == 0) {
             const char *xdg = std::getenv("XDG_DATA_HOME"), *home = std::getenv("HOME");
             const std::string base = xdg && *xdg ? xdg : std::string(home && *home ? home : "/tmp") + "/.local/share";
-            return base + "/superwonders";
+            return base + "/smp-recomp";
         }
         const std::string dir = self.substr(0, self.rfind('/'));
         std::error_code ec;
@@ -594,10 +594,6 @@ extern "C" __attribute__((visibility("default"))) int nx_runtime_main() {
 #else
 int main() {
 #endif
-    // SuperWonders Update starts a new AppImage once with --update-health before putting it in place
-    // (launcher/update_appimage.c): reaching main means its libraries all loaded.
-    for (const std::string& a : nx::plat::program_args())
-        if (a == "--update-health") return 73;
     nx::plat::g_main_tid = pid_t(syscall(SYS_gettid));
 
     // The crash handler runs on its own stack: a guest stack overflow must still be reported.

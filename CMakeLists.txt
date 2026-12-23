@@ -11,9 +11,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # runtime is the rest. One build directory per game.
 set(NX_GAME "jamboree" CACHE STRING "Game to build (a folder under games/)")
 set(NX_GAME_DIR "${CMAKE_SOURCE_DIR}/games/${NX_GAME}")
-if(WIN32 AND NX_GAME STREQUAL "wonder")
-    enable_language(RC)
-endif()
 if(NOT EXISTS "${NX_GAME_DIR}/game.cpp")
     message(FATAL_ERROR "games/${NX_GAME}/game.cpp not found")
 endif()
@@ -118,17 +115,24 @@ if(NX_TESTS AND NOT ANDROID)
         add_test(NAME astc_gpu COMMAND astc_gpu_test)
     endif()
     add_executable(shader_cache_test tests/shader_cache_test.cpp runtime/src/nvn/nvn_shaders.cpp
-                   runtime/src/nvn/nvn_spirv_reflect.cpp)
+                   runtime/src/nvn/nvn_spirv_reflect.cpp runtime/src/nvn/nvn_spirv_arrays.cpp)
     target_compile_definitions(shader_cache_test PRIVATE NX_SHADERS_STANDALONE)
     target_include_directories(shader_cache_test PRIVATE runtime/src/nvn)
-    if(EXISTS "${CMAKE_SOURCE_DIR}/private/wonder/spirv")  # the game's own shaders: never in the repository
-        add_test(NAME shader_cache COMMAND shader_cache_test "${CMAKE_SOURCE_DIR}/private/wonder")
+    if(EXISTS "${CMAKE_SOURCE_DIR}/private/jamboree/spirv")  # the game's own shaders: never in the repository
+        add_test(NAME shader_cache COMMAND shader_cache_test "${CMAKE_SOURCE_DIR}/private/jamboree")
     endif()
     if(WIN32)
         add_executable(memguard_test tests/memguard_test.cpp)
         target_link_libraries(memguard_test PRIVATE psapi)
         add_test(NAME memguard COMMAND memguard_test)
     endif()
+    # The tests check with assert(), which a Release build's -DNDEBUG would turn off.
+    get_property(nx_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(t ${nx_targets})
+        if(t MATCHES "_test$")
+            target_compile_options(${t} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
+        endif()
+    endforeach()
 endif()
 
 # The game code library (nx/gamelib.h): the program holds the runtime only and loads the recompiled modules from
@@ -163,14 +167,6 @@ else()
     set(NX_GAMELIB_FILE "lib${NX_GAME}_game.so")
 endif()
 
-if(NX_TESTS)
-    # SuperWonders Update's plain logic (launcher/update_core.c, update_crypto.c): versions, releases, file lists,
-    # paths, launcher installs
-    add_executable(update_core_test tests/update_core_test.c runtime/src/launcher/update_core.c
-                   runtime/src/launcher/update_crypto.c)
-    add_test(NAME update_core COMMAND update_core_test)
-endif()
-
 # Without the generated code (a checkout with no game data) only the tests above are built, and the program when it
 # loads the game code from a library.
 file(GLOB NX_GEN_PROBE "${NX_GEN_DIR}/main/*.cpp")
@@ -195,7 +191,7 @@ if(NOT WIN32)
 endif()
 
 if(NX_GAME_LIBRARY)
-    # wonder_game.dll / libwonder_game.so: the two modules and the jumps to the runtime (runtime/src/gamelib_entry.cpp).
+    # jamboree_game.dll / libjamboree_game.so: the recompiled modules and the jumps to the runtime (runtime/src/gamelib_entry.cpp).
     # Nothing else of the runtime is in it, and it exports only nx_gamelib_bind.
     add_library(${NX_GAME}_game SHARED runtime/src/gamelib_entry.cpp)
     target_include_directories(${NX_GAME}_game PRIVATE runtime/include)
@@ -279,6 +275,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_shaders.cpp
     runtime/src/nvn/nvn_shader_prepare.cpp
     runtime/src/nvn/nvn_spirv_reflect.cpp
+    runtime/src/nvn/nvn_spirv_arrays.cpp
     runtime/src/nvn/nvn_tiling.cpp
     runtime/src/nvn/nvn_vk.cpp
     runtime/src/nvn/nvn_gpu_pick.cpp
@@ -343,15 +340,11 @@ set_source_files_properties(runtime/src/overlay/overlay_vk.cpp PROPERTIES
 file(GLOB NX_GAME_SOURCES CONFIGURE_DEPENDS "${NX_GAME_DIR}/*.cpp")
 list(APPEND NX_RUNTIME_SOURCES ${NX_GAME_SOURCES} ${NX_SHADER_SOURCES} runtime/src/gamelib.cpp)
 if(NX_GAME_LIBRARY)
-    # SuperWonders Launcher: the start screen before the game (setup, settings, mods, updates; launcher/launcher.h)
+    # The launcher: the start screen before the game (setup, settings, mods; launcher/launcher.h)
     list(APPEND NX_RUNTIME_SOURCES runtime/src/launcher/launcher.cpp runtime/src/launcher/game_version.cpp
-         runtime/src/launcher/updates.cpp runtime/src/launcher/test_pad.cpp
-         runtime/src/launcher/update_core.c runtime/src/launcher/update_crypto.c)
-    if(NOT WIN32)
-        list(APPEND NX_RUNTIME_SOURCES runtime/src/launcher/update_appimage.c)  # (an AppImage updates itself)
-    endif()
+         runtime/src/launcher/test_pad.cpp)
 endif()
-# The release's version (VERSION): the launcher shows it, the updater compares it with the newest release's.
+# The release's version (VERSION), which the launcher shows. It never looks for updates: the port opens no connection.
 file(STRINGS "${CMAKE_SOURCE_DIR}/VERSION" NX_VERSION LIMIT_COUNT 1)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/VERSION")
 # The recompiled modules: linked into the program, or loaded from the game code library (above).
@@ -487,7 +480,7 @@ else()
                 COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${NX_MINGW_BIN}/libc++.dll" "${NX_MINGW_BIN}/libunwind.dll"
                         "$<TARGET_FILE_DIR:${NX_GAME}>")
         else()
-            # libc++ and libunwind linked in: without it wonder.exe needs libc++.dll and libunwind.dll next to it, which
+            # libc++ and libunwind linked in: without it jamboree.exe needs libc++.dll and libunwind.dll next to it, which
             # nothing copies there (the portable pack copies the MSVC runtime). The UCRT stays a system DLL.
             target_link_options(${NX_GAME} PRIVATE -static)
         endif()
@@ -495,7 +488,7 @@ else()
         target_link_libraries(${NX_GAME} PRIVATE ${NX_GAME_MODULES} xinput xaudio2 ole32 psapi winhttp ws2_32 secur32 crypt32 bcrypt)
     endif()
     if(WIN32)
-        # GUI subsystem: no empty console window when starting wonder-launcher.exe or wonder.exe; logs still go to nx.log.
+        # GUI subsystem: no empty console window when starting jamboree-launcher.exe or jamboree.exe; logs still go to nx.log.
         set_target_properties(${NX_GAME} PROPERTIES WIN32_EXECUTABLE TRUE)
         if(MSVC)
             # platform_win.cpp defines int main(), so keep the CRT's main startup.
@@ -516,16 +509,11 @@ else()
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                 "${CMAKE_CURRENT_SOURCE_DIR}/third_party/renhdrum/renhdrum.dll" "$<TARGET_FILE_DIR:${NX_GAME}>"
             VERBATIM)
-        if(NX_GAME_LIBRARY AND NX_GAME STREQUAL "wonder")
+        if(NX_GAME_LIBRARY)
             add_custom_command(TARGET ${NX_GAME} POST_BUILD
                 COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                    "$<TARGET_FILE:${NX_GAME}>" "$<TARGET_FILE_DIR:${NX_GAME}>/wonder-launcher.exe"
+                    "$<TARGET_FILE:${NX_GAME}>" "$<TARGET_FILE_DIR:${NX_GAME}>/${NX_GAME}-launcher.exe"
                 VERBATIM)
-        endif()
-        if(NX_GAME STREQUAL "wonder")
-            file(TO_CMAKE_PATH "${CMAKE_SOURCE_DIR}/assets/wonder_app.ico" WONDER_APP_ICON_PATH)
-            configure_file(assets/wonder_app.rc.in "${CMAKE_CURRENT_BINARY_DIR}/wonder_app.rc" @ONLY)
-            target_sources(${NX_GAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/wonder_app.rc")
         endif()
     endif()
     # The runtime uses the portable C library (getenv, fopen, ...) on every host: no "_s" variants.
@@ -544,12 +532,6 @@ endif()
 target_include_directories(${NX_GAME} PRIVATE "${NX_SHADER_OUT}")
 target_compile_definitions(${NX_GAME} PRIVATE NX_GAME_NAME="${NX_GAME}" NX_GAMELIB_FILE="${NX_GAMELIB_FILE}"
                            NX_GAME_LIBRARY=$<BOOL:${NX_GAME_LIBRARY}> NX_VERSION_STRING="${NX_VERSION}")
-# SuperWonders Update (launcher/updates.cpp): with a release key's public half (tools/sign_update.py --public), only
-# signed releases are installed; without one, GitHub's SHA-256 of the archive is still required.
-set(SUPERWONDERS_UPDATE_PUBKEY "" CACHE STRING "Release signing key, public half (128 hex digits); empty: not required")
-if(SUPERWONDERS_UPDATE_PUBKEY)
-    target_compile_definitions(${NX_GAME} PRIVATE SUPERWONDERS_UPDATE_PUBKEY="${SUPERWONDERS_UPDATE_PUBKEY}")
-endif()
 if(NX_CPU_DISPATCH)
     include(cmake/CpuDispatch.cmake)
 endif()

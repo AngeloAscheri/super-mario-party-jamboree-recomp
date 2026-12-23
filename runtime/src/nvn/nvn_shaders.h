@@ -118,6 +118,7 @@ struct DescriptorBinding {
     uint32_t set = 0, binding = 0;
     DescriptorType type = DescriptorType::UniformBuffer;
     uint32_t count = 1;  // array length; 0 = runtime array (none in Wonder)
+    uint32_t array_base = 0, array_stride = 0;  // bytes in the uniform block nvn.bank: where element i's handle is
     std::string name;    // OpName, e.g. "fp_c3", "fp_t_tcb_8", "fp_t_cb7_20", "cp_s0", "cp_i_cb2_4A_r32ui"
     ImageShape image;    // texture and image bindings
     NvnMeaning nvn;
@@ -147,6 +148,10 @@ struct ShaderReflection {
 
 // Parses a SPIR-V module (`count` 32-bit words). False with a reason in `error` if the module is malformed.
 bool reflect_spirv(const uint32_t* words, size_t count, ShaderReflection& out, std::string* error = nullptr);
+
+// Arrays of textures indexed by the address of a handle: indexed by element instead, with array_base and array_stride
+// filled in `refl` (nvn_spirv_arrays.cpp). False: nothing changed.
+bool index_texture_arrays(std::vector<uint32_t>& code, ShaderReflection& refl);
 
 // ---- the harness's own record (private/wonder/spirv/results.tsv, column "resources") --------------------------------
 // The SPIR-V carries everything except where a storage buffer's address came from: the translator names storage
@@ -231,6 +236,9 @@ struct ShaderInfo {
     mutable uint8_t uw_ui_vs = 0;
     mutable uint8_t uw_scaled_cache = 0;
 };
+
+// Moves a geometry shader's descriptors, numbered like a vertex shader's, to their own range. Others stay.
+void place_geometry_bindings(std::vector<uint32_t>& code);
 
 // Builds a ShaderInfo from a code block, its control section and the SPIR-V words (no I/O). `resources` = the
 // block's results.tsv resources column, or null (storage buffer c[0] offsets then stay -1).

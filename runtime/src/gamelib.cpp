@@ -186,7 +186,7 @@ bool probe_game_lib(const std::string& path, std::string& why) {
     const GameLib* lib = bind(nullptr);
     bool ok = true;
     if (!lib || lib->layout != gamelib_layout()) {
-        why = "The game code library was built for another ABI version of SuperWonders.";
+        why = "The game code library was built for another ABI version of Jamboree Recomp.";
         ok = false;
     } else if (!lib->game || std::string(lib->game) != NX_GAME_NAME) {
         why = "The game code library belongs to another game.";

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Jamboree Recomp
+Comment=Super Mario Party Jamboree, recompiled for PC (bring your own game files)
+Exec=jamboree
+Icon=smp-recomp
+Categories=Game;
+Terminal=false
+Actions=Configuration;
+
+[Desktop Action Configuration]
+Name=Settings
+Exec=jamboree --config

@@ -1,4 +1,4 @@
-// Game version and compatibility detection for Super Mario Bros. Wonder ExeFS, RomFS, and output folders.
+// Game version and compatibility detection for Super Mario Party Jamboree ExeFS, RomFS, and output folders.
 #pragma once
 
 #include <filesystem>
@@ -14,7 +14,6 @@ struct ExefsInfo {
     std::string version;
     std::string build_id;
     std::string program_id;
-    int expected_romfs_product = 0;
     std::string summary;
 };
 
@@ -22,7 +21,6 @@ struct RomfsInfo {
     bool present = false;
     bool valid = false;
     bool compatible = false;
-    int product = 0;
     std::string version_label;
     std::string summary;
 };

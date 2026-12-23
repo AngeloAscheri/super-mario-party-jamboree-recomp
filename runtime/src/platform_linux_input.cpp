@@ -428,11 +428,6 @@ void apply_aspect_env(overlay::Settings& s, bool overwrite) {
     const int ov = overwrite ? 1 : 0;
     setenv("NX_ASPECT_PROFILE", ratio == 1 ? "21:9" : ratio == 2 ? "32:9" : ratio == 3 ? "16:10" : ratio == 4 ? "48:9" : "16:9", ov);
     setenv("NX_ULTRAWIDE", uw ? uw_res : "0", ov);
-    const char* flags[] = {"NX_TERRAIN_MOD_ASPECT_TEST", "NX_UW_POWERUP_TEST", "NX_UW_FLOWER_TEST",
-        "NX_UW_MAP_ALIGN_TEST", "NX_UW_MAP_COMPOSITE_TEST", "NX_UW_MAP_CARD_TEST",
-        "NX_UW_MAP_MARKERS_TEST", "NX_UW_MAP_DETAIL_TEST", "NX_UW_SETTINGS_SCISSOR_TEST"};
-    for (const char* flag : flags) setenv(flag, wide ? "1" : "0", ov);
-    setenv("NX_UW_FLOWER_ALT_TEST", "0", ov);
     if (s.width > 0) s.height = std::max(360, ratio == 1 ? s.width * 27 / 64 :
                                               ratio == 2 ? s.width * 9 / 32 : ratio == 3 ? s.width * 10 / 16 :
                                               ratio == 4 ? s.width * 9 / 48 : s.width * 9 / 16);

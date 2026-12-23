@@ -13,6 +13,9 @@
 #include <nx/runtime.h>
 
 #include "kernel.h"
+#if NX_GAME_LIBRARY
+#include "launcher/launcher.h"
+#endif
 #include "platform.h"
 
 namespace nx {
@@ -156,6 +159,11 @@ void boot() {
     if (const char* t = std::getenv("NX_TRACE")) g_trace = *t == '1';
     if (plat::setting("trace") == "1") g_trace = true;
     memory_init();
+#if NX_GAME_LIBRARY
+    // The start screen, but for --play: after the guest memory is reserved (so nothing it allocates lands there), before
+    // the kernel and its watchdog start (the game hasn't, and isn't hung).
+    launcher::run();
+#endif
     kernel_init();
     const std::vector<const ModuleInfo*> mods = fixed_modules();
     load_modules(mods.data(), mods.size(), plat::data_root() + "/analysis");

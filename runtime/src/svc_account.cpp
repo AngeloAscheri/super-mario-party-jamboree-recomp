@@ -168,8 +168,8 @@ void account(Service& s) {
 constexpr uint32_t kAccountCancelledByUser = (1u << 9) | 124u;
 
 void hle_show_user_creator(CPU& c) {
-    log("acc: ShowUserCreator -> cancelled (create profiles in the SuperWonders launcher)");
-    overlay::notify("Create and manage profiles in the SuperWonders launcher");
+    log("acc: ShowUserCreator -> cancelled (create profiles in the launcher)");
+    overlay::notify("Create and manage profiles in the launcher");
     c.x[0] = kAccountCancelledByUser;
 }
 

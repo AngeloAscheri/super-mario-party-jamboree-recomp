@@ -325,41 +325,8 @@ GpuImage* fxaa_record_impl(VkCommandBuffer cb, GpuImage& src, bool allow_11f) {
     return &out;
 }
 
-static std::atomic<uint64_t> g_3d_aa_frame{0};
-
 GpuImage* fxaa_record(VkCommandBuffer cb, GpuImage& src) {
     return fxaa_record_impl(cb, src, false);
-}
-
-bool fxaa_apply_3d(VkCommandBuffer cb, GpuImage& dst, uint64_t frame) {
-    VkImageLayout old = dst.layout;
-    GpuImage* out = fxaa_record_impl(cb, dst, true);
-    if (!out) return false;
-    transition(cb, *out, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    transition(cb, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    if (out->format == dst.format) {
-        VkImageCopy r{};
-        r.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        r.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        r.extent = {dst.width, dst.height, 1};
-        p_vkCmdCopyImage(cb, out->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.image,
-                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
-    } else {
-        VkImageBlit b{};
-        b.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        b.srcOffsets[1] = {int32_t(out->width), int32_t(out->height), 1};
-        b.dstOffsets[1] = {int32_t(dst.width), int32_t(dst.height), 1};
-        p_vkCmdBlitImage(cb, out->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.image,
-                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_NEAREST);
-    }
-    if (old != VK_IMAGE_LAYOUT_UNDEFINED) transition(cb, dst, old);
-    g_3d_aa_frame.store(frame, std::memory_order_relaxed);
-    return true;
-}
-
-bool fxaa_3d_applied(uint64_t frame) {
-    return g_3d_aa_frame.load(std::memory_order_relaxed) == frame;
 }
 
 void fxaa_release() {

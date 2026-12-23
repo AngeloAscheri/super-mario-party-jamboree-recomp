@@ -419,68 +419,6 @@ void vertex_read_barrier(VkCommandBuffer cb, const ShaderInfo* vs) {
     g_vertex_pending = false, g_vertex_barriers++, g_vertex_visible_at = g_pass_serial;
 }
 
-// Pause menu stops submitting the 3D scene 2 frames before CmnBlurBG (fs 79313c30) captures the framebuffer;
-// keep the last 3D scene output (fs 255093ce) so the pause blur still has the level behind it.
-static GpuImage g_saved_scene;
-static uint64_t g_last_scene_frame = 0;
-static uint64_t g_pause_resume_frame = 0;
-static uint64_t g_cap01_filled_scene_frame = 0;
-
-static bool saved_scene_recent(uint64_t cur_fr) {
-    return g_saved_scene.image && g_last_scene_frame && g_last_scene_frame != cur_fr &&
-           cur_fr - g_last_scene_frame <= 30;
-}
-
-static bool blit_saved_scene(VkCommandBuffer cb, GpuImage& dst) {
-    if (!g_saved_scene.image || !dst.image || dst.width != g_saved_scene.width || dst.height != g_saved_scene.height)
-        return false;
-    draw_end_rendering(cb, 6);
-    transition(cb, g_saved_scene, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    transition(cb, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    VkImageBlit b{};
-    b.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    b.srcOffsets[0] = {0, 0, 0};
-    b.srcOffsets[1] = {int32_t(g_saved_scene.width), int32_t(g_saved_scene.height), 1};
-    b.dstOffsets[0] = {0, 0, 0};
-    b.dstOffsets[1] = {int32_t(dst.width), int32_t(dst.height), 1};
-    p_vkCmdBlitImage(cb, g_saved_scene.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.image,
-                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_LINEAR);
-    transition(cb, dst, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    return true;
-}
-
-static bool ensure_saved_scene(uint32_t w, uint32_t h, VkFormat fmt) {
-    if (g_saved_scene.image && g_saved_scene.width == w && g_saved_scene.height == h && g_saved_scene.format == fmt)
-        return true;
-    VkDevice d = vk_device();
-    if (g_saved_scene.image) {
-        p_vkDeviceWaitIdle(d);
-        p_vkDestroyImage(d, g_saved_scene.image, nullptr);
-        p_vkFreeMemory(d, g_saved_scene.memory, nullptr);
-        g_saved_scene = GpuImage{};
-    }
-    VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    ci.imageType = VK_IMAGE_TYPE_2D;
-    ci.format = fmt;
-    ci.extent = {w, h, 1};
-    ci.mipLevels = ci.arrayLayers = 1;
-    ci.samples = VK_SAMPLE_COUNT_1_BIT;
-    ci.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    if (p_vkCreateImage(d, &ci, nullptr, &g_saved_scene.image) != VK_SUCCESS) return false;
-    VkMemoryRequirements req{};
-    p_vkGetImageMemoryRequirements(d, g_saved_scene.image, &req);
-    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-    ai.allocationSize = req.size;
-    ai.memoryTypeIndex = memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (p_vkAllocateMemory(d, &ai, nullptr, &g_saved_scene.memory) != VK_SUCCESS) return false;
-    p_vkBindImageMemory(d, g_saved_scene.image, g_saved_scene.memory, 0);
-    g_saved_scene.format = fmt;
-    g_saved_scene.width = w;
-    g_saved_scene.height = h;
-    return true;
-}
-
 // A draw with the rasterizer discarding everything: only what its vertex shader writes to storage buffers matters.
 // Bezel blends the key shapes of a mesh this way (a point per vertex; faces, the plaza's cloth) when their weights
 // change, and draws the mesh from the buffer afterwards. What it writes is followed like a dispatch's results.
@@ -548,26 +486,6 @@ bool vertex_stores_draw(VkCommandBuffer cb, uint32_t mode, bool indexed, const C
 
 bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, const Cmd& c) {
     cpu_profile::Scope cpu_phase(cpu_profile::Draw);
-    struct AspectFlags {
-        uint64_t frame = UINT64_MAX;
-        bool flower = false, card = false, align = false, detail = false, markers = false, settings = false, alt = false;
-    };
-    static AspectFlags flags;
-    const uint64_t flag_frame = g_frame.load(std::memory_order_relaxed);
-    if (flags.frame != flag_frame) {
-        auto enabled = [](const char* name) {
-            const char* value = std::getenv(name);
-            return value && std::strcmp(value, "1") == 0;
-        };
-        flags.flower = enabled("NX_UW_FLOWER_TEST");
-        flags.card = enabled("NX_UW_MAP_CARD_TEST");
-        flags.align = enabled("NX_UW_MAP_ALIGN_TEST");
-        flags.detail = enabled("NX_UW_MAP_DETAIL_TEST");
-        flags.markers = enabled("NX_UW_MAP_MARKERS_TEST");
-        flags.settings = enabled("NX_UW_SETTINGS_SCISSOR_TEST");
-        flags.alt = enabled("NX_UW_FLOWER_ALT_TEST");
-        flags.frame = flag_frame;
-    }
     g_stats.total++;
     if (!g_state.render_enable) return false;  // nothing reaches the targets
     if (g_state.rasterizer_discard) return vertex_stores_draw(cb, mode, indexed, c);
@@ -616,12 +534,6 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     }
     // Textures first: an upload or a layout change cannot happen inside the render pass.
     uint32_t gathered = gather_textures(*shaders);
-    const uint64_t cur_fr = g_frame.load();
-    if (fs && fs->hash.rfind("79313c30", 0) == 0 && saved_scene_recent(cur_fr) && !g_textures.resolved.empty()) {
-        GpuImage* src0 = g_textures.resolved[0].image ? g_textures.resolved[0].image
-                                                     : image_of(g_textures.resolved[0].texture);
-        if (src0) blit_saved_scene(cb, *src0);
-    }
     // A pass that neither tests nor writes depth but keeps its depth image bound while sampling that same image (the
     // world map's depth-to-colour linearization, fs 0aa56d1b): on Metal the image is then attached and read in one
     // encoder, which is undefined, and the copy came out 0 everywhere; the composite then took the player for
@@ -645,35 +557,6 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     }();
     GpuImage* primary_target = tt.color_count && tt.colors[0] ? image_of(tt.colors[0])
                                                              : (tt.depth ? image_of(tt.depth) : nullptr);
-    // CmnBlurBG captures the previous framebuffer twice: N_Cap (blur) and N_Cap01 (unblurred freeze-frame via
-    // cdfde48911909a83/38edabcdcbebb338). Replace fullscreen N_Cap01 captures during pause with g_saved_scene so
-    // neither opening nor closing CmnBlurBG fades through the cleared black framebuffer.
-    if (saved_scene_recent(cur_fr) && vs && vs->hash == "cdfde48911909a83" && fs && fs->hash == "38edabcdcbebb338" &&
-        primary_target && !g_textures.resolved.empty()) {
-        GpuImage* src0 = g_textures.resolved[0].image ? g_textures.resolved[0].image
-                                                     : image_of(g_textures.resolved[0].texture);
-        if (src0 && src0->width == g_saved_scene.width && src0->height == g_saved_scene.height &&
-            blit_saved_scene(cb, *primary_target)) {
-            primary_target->rendered = true;
-            primary_target->rendered_frame = cur_fr + 1;
-            g_cap01_filled_scene_frame = g_last_scene_frame;
-            return false;
-        }
-    }
-    // When 3D rendering resumes (or if CmnBlurBG skips re-capturing N_Cap01), keep N_Cap01 populated from g_saved_scene
-    // during pause and skip stale fullscreen capture draws right after resuming the 3D scene.
-    if (primary_target && primary_target->logical_width == 1920 && primary_target->logical_height == 1080 &&
-        vs && vs->hash == "42ea61385aa6a70c" && fs && fs->hash == "5bbd5392666b3406" && !g_textures.resolved.empty()) {
-        GpuImage* src0 = g_textures.resolved[0].image ? g_textures.resolved[0].image
-                                                     : image_of(g_textures.resolved[0].texture);
-        if (src0 && src0->logical_width == 1920 && src0->logical_height == 1080) {
-            if (saved_scene_recent(cur_fr) && g_cap01_filled_scene_frame != g_last_scene_frame &&
-                blit_saved_scene(cb, *src0))
-                g_cap01_filled_scene_frame = g_last_scene_frame;
-            if (g_pause_resume_frame && cur_fr >= g_pause_resume_frame && cur_fr <= g_pause_resume_frame + 4)
-                return false;
-        }
-    }
     g_uw_wide = primary_target && primary_target->uw;
     const float target_scale = primary_target ? primary_target->render_scale : 1.0f;
     vertex_read_barrier(cb, vs);  // G4
@@ -736,420 +619,12 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     }
     static const bool ui_learn = std::getenv("NX_UW_UI") && std::string(std::getenv("NX_UW_UI")) == "learn";
     const bool ui_pick = !cam_patch || (ui_learn ? uw_is_ui_vertex_shader(vs) : !g_state.depth.depth_test);
-    bool anchor_hud_left = false;
-    float flower_offset = 0.0f;
-    auto expire_if_far = [&](bool matched, bool& seen, unsigned& far_count, unsigned limit,
-                             const float* f, float ref_x, float ref_y, float sx, float sy,
-                             float max_dx, float max_dy) {
-        if (!seen || matched) return;
-        const bool is_text_vs = vs->hash == "2fc962d8d063c1c9" || vs->hash == "a106c763cf05f818";
-        const bool is_far = is_text_vs
-            ? (std::fabs(f[3] - ref_x * sx) > max_dx || std::fabs(f[7] - ref_y * sy) > max_dy)
-            : (std::fabs(f[19] - ref_x) > max_dx || std::fabs(f[23] - ref_y) > max_dy);
-        if (is_far && ++far_count >= limit) {
-            seen = false;
-            far_count = 0;
-        }
-    };
-    static uint64_t flower_frame = UINT64_MAX;
-    static float flower_x = 0.0f, flower_y = 0.0f, flower_proj_x = 1.0f, flower_proj_y = 1.0f;
-    static bool flower_seen = false;
-    static float flower_direction = 1.0f;
-    static unsigned flower_far = 0;
-    if (flags.flower && g_uw_wide && !g_state.depth.depth_test && vs && fs && t.color_count && t.colors[0]) {
-        uint64_t frame = g_frame.load();
-        if (frame != flower_frame) { flower_frame = frame; flower_seen = false; flower_far = 0; }
-        GpuImage* target = primary_target;
-        const Range& u = g_state.uniforms[0][0];
-        const float* f = u.address && u.size >= 96 ? reinterpret_cast<const float*>(guest_bytes(u.address)) : nullptr;
-        if (target && target->logical_width == 1920 && target->logical_height == 1080 && f) {
-            static unsigned flower_logs = 0;
-            const char* flower_trace = std::getenv("NX_UW_FLOWER_TRACE");
-            FILE* marker = flower_trace && flower_logs < 120 ? std::fopen(flower_trace, "rb") : nullptr;
-            if (marker) {
-                std::fclose(marker);
-                if ((vs->hash == "42ea61385aa6a70c" && fs->hash == "5bbd5392666b3406") ||
-                    vs->hash == "2fc962d8d063c1c9" || vs->hash == "a106c763cf05f818") {
-                    ++flower_logs;
-                    std::string textures;
-                    for (const ResolvedTexture& r : g_textures.resolved) {
-                        GpuImage* img = r.image;
-                        Texture* src = r.object;
-                        if (!img || !src) continue;
-                        char item[64]; std::snprintf(item, sizeof item, "%ux%u/f%x ", img->logical_width, img->logical_height, src->format);
-                        textures += item;
-                    }
-                    log("flower trace: frame=%llu vs=%s fs=%s mat=%g,%g model=%g,%g ref=%u,%g,%g src=%s", (unsigned long long)frame,
-                        vs->hash.c_str(), fs->hash.c_str(), f[3], f[7], f[19], f[23], unsigned(flower_seen), flower_x, flower_y, textures.c_str());
-                }
-            }
-            bool bubble = false;
-            bool flower_matched = false;
-            if (vs->hash == "42ea61385aa6a70c" && fs->hash == "5bbd5392666b3406") {
-                for (const ResolvedTexture& r : g_textures.resolved) {
-                    GpuImage* img = r.image;
-                    Texture* src = r.object;
-                    if (img && src && ((src->format == 0x49 &&
-                        ((img->logical_width == 48 && img->logical_height == 96) ||
-                         (img->logical_width == 32 && img->logical_height == 64))) ||
-                        (src->format == 0x87 && img->logical_width == 48 &&
-                         (img->logical_height == 72 || img->logical_height == 104)))) bubble = true;
-                }
-                if (bubble) {
-                    flower_x = f[19]; flower_y = f[23]; flower_proj_x = f[0]; flower_proj_y = f[5];
-                    flower_seen = true; flower_far = 0; flower_matched = true;
-                    flower_direction = flags.alt && std::fabs(f[16] - 0.95f) < 0.005f ? 2.0f : 1.0f;
-                    flower_offset = (flower_x - (flower_direction == 2.0f ? 384.0f : 0.0f)) * (uw_factor() - 1.0f);
-                }
-                else if (flower_seen && std::fabs(f[19] - flower_x) < 160.0f && std::fabs(f[23] - flower_y) < 100.0f) {
-                    flower_far = 0; flower_matched = true;
-                    flower_offset = (flower_x - (flower_direction == 2.0f ? 384.0f : 0.0f)) * (uw_factor() - 1.0f);
-                }
-            }
-            if (flower_seen && (vs->hash == "2fc962d8d063c1c9" || vs->hash == "a106c763cf05f818") &&
-                (fs->hash == "46841c209865a1c0" || fs->hash == "49add6de02fe8180") &&
-                std::fabs(f[3] - flower_x * flower_proj_x) < 32.0f && std::fabs(f[7] - flower_y * flower_proj_y) < 100.0f) {
-                flower_far = 0; flower_matched = true;
-                flower_offset = (flower_x - (flower_direction == 2.0f ? 384.0f : 0.0f)) * (uw_factor() - 1.0f);
-            }
-            expire_if_far(flower_matched, flower_seen, flower_far, 4,
-                          f, flower_x, flower_y, flower_proj_x, flower_proj_y, 240.0f, 180.0f);
-            for (const ResolvedTexture& r : g_textures.resolved) {
-                if (r.image && r.object && r.image->logical_width == 1920 && r.image->logical_height == 1080) {
-                    flower_seen = false;
-                    flower_far = 0;
-                    break;
-                }
-            }
-        }
-    }
-    // World-map course cards use world-projected positions but are drawn in the
-    // centered 16:9 UI layer. Track their distinctive frame texture, then move
-    // nearby card components together by the same horizontal world offset.
-    if (flags.card && g_uw_wide &&
-        !g_state.depth.depth_test && vs && fs && t.color_count && t.colors[0]) {
-        static uint64_t card_frame = UINT64_MAX;
-        static float card_x = 0.0f, card_y = 0.0f;
-        static bool card_seen = false;
-        static unsigned card_far = 0;
-        static uint64_t msg_frame = UINT64_MAX;
-        static float msg_x = 0.0f, msg_y = 0.0f, msg_proj_x = 1.0f;
-        static bool msg_seen = false;
-        static unsigned msg_far = 0;
-        const uint64_t frame = g_frame.load();
-        if (frame != card_frame) { card_frame = frame; card_seen = false; card_far = 0; }
-        GpuImage* target = primary_target;
-        const Range& u = g_state.uniforms[0][0];
-        const float* f = u.address && u.size >= 96 ? reinterpret_cast<const float*>(guest_bytes(u.address)) : nullptr;
-        if (target && target->logical_width == 1920 && target->logical_height == 1080 && f) {
-            bool card_frame_texture = false;
-            bool card_matched = false;
-            for (const ResolvedTexture& r : g_textures.resolved) {
-                GpuImage* img = r.image;
-                Texture* src = r.object;
-                if (img && src && img->logical_width == 88 && img->logical_height == 276 && src->format == 0x49)
-                    card_frame_texture = true;
-            }
-            if (card_frame_texture && f[23] > -280.0f && vs->hash == "5587b5f73977f07e" && fs->hash == "e4ff94e7165656b5") {
-                card_x = f[19]; card_y = f[23]; card_seen = true; card_far = 0; card_matched = true;
-            }
-            if (card_seen && std::fabs(f[19] - card_x) < 8.0f && std::fabs(f[23] - card_y) < 100.0f) {
-                flower_offset = card_x * (uw_factor() - 1.0f);
-                card_far = 0; card_matched = true;
-            }
-            // Extra pieces of the expanded card use their own transforms. Keep
-            // their local spacing and apply the same anchor offset as the card.
-            if (flags.detail && card_seen) {
-                bool detail_texture = false;
-                for (const ResolvedTexture& r : g_textures.resolved) {
-                    GpuImage* img = r.image;
-                    Texture* src = r.object;
-                    if (!img || !src) continue;
-                    detail_texture |= (src->format == 0x49 && img->logical_width == 150 && img->logical_height == 150) ||
-                                      (src->format == 0x87 && img->logical_width == 240 && img->logical_height == 240);
-                }
-                const bool detail_shape = vs->hash == "42ea61385aa6a70c" && fs->hash == "5bbd5392666b3406" &&
-                    std::fabs(f[19] - card_x - 158.0f) < 5.0f && std::fabs(f[23] - card_y + 81.0f) < 10.0f;
-                if ((detail_texture || detail_shape) && std::fabs(f[19] - card_x) < 240.0f &&
-                    std::fabs(f[23] - card_y) < 120.0f) {
-                    flower_offset = card_x * (uw_factor() - 1.0f);
-                    card_far = 0; card_matched = true;
-                }
-                if ((vs->hash == "2fc962d8d063c1c9" || vs->hash == "a106c763cf05f818") &&
-                    (fs->hash == "46841c209865a1c0" || fs->hash == "49add6de02fe8180") &&
-                    std::fabs(f[3] - card_x * 1.00833f) < 300.0f &&
-                    std::fabs(f[7] - card_y * 1.79259f) < 250.0f) {
-                    flower_offset = card_x * (uw_factor() - 1.0f);
-                    card_far = 0; card_matched = true;
-                }
-            }
-            if (flags.markers) {
-                if (frame != msg_frame) { msg_frame = frame; msg_seen = false; msg_far = 0; }
-                bool marker_icon = false, message_frame = false, seed_counter = false;
-                for (const ResolvedTexture& r : g_textures.resolved) {
-                    GpuImage* img = r.image;
-                    Texture* src = r.object;
-                    if (!img || !src) continue;
-                    marker_icon |= (src->format == 0x87 &&
-                                   ((img->logical_width == 160 && img->logical_height == 160) ||
-                                    (img->logical_width == 48 && img->logical_height == 48))) ||
-                                   (src->format == 0x49 && img->logical_width == 256 && img->logical_height == 256);
-                    message_frame |= src->format == 0x49 && img->logical_width == 48 && img->logical_height == 112;
-                    seed_counter |= src->format == 0x25 && img->logical_width == 200 && img->logical_height == 130;
-                }
-                if (card_seen && marker_icon && std::fabs(f[19] - card_x) < 200.0f &&
-                    std::fabs(f[23] - card_y) < 130.0f &&
-                    (vs->hash == "42ea61385aa6a70c" || vs->hash == "6a4179388f4b1b2e")) {
-                    flower_offset = card_x * (uw_factor() - 1.0f);
-                    card_far = 0; card_matched = true;
-                }
-                if (seed_counter && vs->hash == "42ea61385aa6a70c" && fs->hash == "5bbd5392666b3406")
-                    flower_offset = f[19] * (uw_factor() - 1.0f);
-                bool msg_matched = false;
-                if (message_frame && std::fabs(f[16] - 0.8f) < 0.01f && vs->hash == "5587b5f73977f07e" && fs->hash == "e4ff94e7165656b5") {
-                    msg_x = f[19]; msg_y = f[23]; msg_proj_x = f[0];
-                    msg_seen = true; msg_far = 0; msg_matched = true;
-                    flower_offset = msg_x * (uw_factor() - 1.0f);
-                } else if (msg_seen && vs->hash == "9e68098b1e77c2fa" &&
-                           std::fabs(f[23] - msg_y) < 100.0f && std::fabs(f[19] - msg_x) < 200.0f) {
-                    msg_far = 0; msg_matched = true;
-                    flower_offset = msg_x * (uw_factor() - 1.0f);
-                } else if (msg_seen && vs->hash == "2fc962d8d063c1c9" &&
-                           std::fabs(f[3] - msg_x * msg_proj_x) < 24.0f) {
-                    msg_far = 0; msg_matched = true;
-                    flower_offset = msg_x * (uw_factor() - 1.0f);
-                } else if (msg_seen && vs->hash == "d0c055be04d18268" && fs->hash == "8886bf302ad2c2aa" &&
-                           std::fabs(f[7] - msg_x * msg_proj_x) < 24.0f) {
-                    msg_far = 0; msg_matched = true;
-                    flower_offset = msg_x * (uw_factor() - 1.0f);
-                }
-                expire_if_far(msg_matched, msg_seen, msg_far, 4,
-                              f, msg_x, msg_y, msg_proj_x, 1.79259f, 240.0f, 180.0f);
-            }
-            expire_if_far(card_matched, card_seen, card_far, 3,
-                          f, card_x, card_y, 1.00833f, 1.79259f, 350.0f, 300.0f);
-            bool menu_blur = false;
-            for (const ResolvedTexture& r : g_textures.resolved) {
-                GpuImage* img = r.image;
-                Texture* src = r.object;
-                if (img && src && img->logical_width == 1920 && img->logical_height == 1080) menu_blur = true;
-            }
-            if (menu_blur) {
-                card_seen = false;
-                card_far = 0;
-                msg_seen = false;
-                msg_far = 0;
-                flower_seen = false;
-                flower_far = 0;
-            }
-        }
-    }
-    if (g_uw_wide && !g_state.depth.depth_test && vs && fs && t.color_count && t.colors[0]) {
-        GpuImage* target = primary_target;
-        const Range& u = g_state.uniforms[0][0];
-        const float* f = u.address && u.size >= 96 ? reinterpret_cast<const float*>(guest_bytes(u.address)) : nullptr;
-        if (target && target->logical_width == 1920 && target->logical_height == 1080 && f) {
-            // Online world-projected player nameplates (360x60/f25) and friend-race bubbles.
-            bool online_nameplate = false, online_bubble_mask = false, online_bubble_body = false;
-            for (const ResolvedTexture& r : g_textures.resolved) {
-                GpuImage* img = r.image;
-                Texture* src = r.object;
-                if (!img || !src) continue;
-                if (src->format == 0x25 && img->logical_width == 360 && img->logical_height == 60)
-                    online_nameplate = true;
-                if (src->format == 0x49 && img->logical_width == 150 && img->logical_height == 150) {
-                    for (const ResolvedTexture& r2 : g_textures.resolved) {
-                        if (!r2.image || !r2.object) continue;
-                        if (r2.object->format == 0x87 && r2.image->logical_width == 1920 &&
-                            r2.image->logical_height == 2)
-                            online_bubble_mask = true;
-                        if (r2.object->format == 0x87 && r2.image->logical_width == 320 &&
-                            r2.image->logical_height == 320)
-                            online_bubble_body = true;
-                    }
-                }
-            }
-            if ((online_nameplate &&
-                 ((vs->hash == "5587b5f73977f07e" && fs->hash == "e4ff94e7165656b5") ||
-                  (vs->hash == "42ea61385aa6a70c" && fs->hash == "5bbd5392666b3406"))) ||
-                (online_bubble_mask &&
-                 ((vs->hash == "1b11e4e08801f8aa" && fs->hash == "708acb7a19fccd21") ||
-                  (vs->hash == "beb4ee08b0251d69" && fs->hash == "d37ad47acbe02764"))) ||
-                (online_bubble_body &&
-                 ((vs->hash == "6a4179388f4b1b2e" && fs->hash == "1642a92d1f3d654a") ||
-                  (vs->hash == "e66384ab092a9d27" && fs->hash == "32686281e07a9149")))) {
-                flower_offset = f[19] * (uw_factor() - 1.0f);
-            }
-            if (flower_offset == 0.0f && uw_in_course_unpaused() && uw_vs_scaled(vs) &&
-                vs->hash != "5587b5f73977f07e") {
-                bool focus_crown = false;
-                for (const ResolvedTexture& r : g_textures.resolved) {
-                    GpuImage* img = r.image;
-                    Texture* src = r.object;
-                    if (img && src && src->format == 0x87 &&
-                        ((img->logical_width == 64 && img->logical_height == 64) ||
-                         (img->logical_width == 16 && img->logical_height == 26))) {
-                        focus_crown = true;
-                        break;
-                    }
-                }
-                if (focus_crown && std::fabs(f[23]) < 520.0f) {
-                    flower_offset = f[19] * (uw_factor() - 1.0f);
-                    static unsigned crown_logs = 0;
-                    if (crown_logs++ < 5)
-                        log("nvn: ultrawide: focus crown vs=%s fs=%s pos=%.1f,%.1f offset=%.1f",
-                            vs->hash.c_str(), fs->hash.c_str(), f[19], f[23], flower_offset);
-                }
-            }
-        }
-    }
     if (g_uw_wide && ui_pick && uw_vs_scaled(vs)) {
         bool samples_wide = false;
-        bool samples_hud_layer = false;
-        bool samples_powerup_candidate = false;
-        bool samples_powerup_icon = false;
-        bool samples_stock_shadow = false;
-        const uint32_t count = indexed ? uint32_t(c.i[0]) : uint32_t(c.i[1]);
-        for (const ResolvedTexture& r : g_textures.resolved) {
-            GpuImage* sampled = r.image;
-            samples_wide |= sampled && sampled->uw;
-            if (count > 6) continue;
-            // Wonder composites its HUD from this fixed-size layer. It is screen-anchored at 16:9
-            // coordinates, so the usual centered safe-area squeeze moves it away from the real edge.
-            Texture* source = r.object;
-            samples_hud_layer |= sampled && source && sampled->logical_width == 430 && sampled->logical_height == 180 &&
-                                 source->format == 0x25 && (source->flags & 0x8);
-            samples_powerup_candidate |= sampled && source && sampled->logical_width == 112 &&
-                                         sampled->logical_height == 112 && source->format == 0x49;
-            samples_powerup_icon |= sampled && source && sampled->logical_width == 80 &&
-                                    sampled->logical_height == 80 && source->format == 0x87;
-            samples_stock_shadow |= sampled && source && sampled->logical_width == 29 &&
-                                    sampled->logical_height == 29 && source->format == 0x01;
-        }
-        const bool std_ui = vs && fs &&
-                            ((vs->hash == "42ea61385aa6a70c" && fs->hash == "5bbd5392666b3406") ||
-                             (vs->hash == "1b11e4e08801f8aa" && fs->hash == "5da5be9b589e4a70"));
-        const bool blur_grad = vs && fs && vs->hash == "5587b5f73977f07e" && fs->hash == "8d2597627e69be11";
-        if (samples_wide && (std_ui || blur_grad)) {
-            if (std_ui) {
-                const Range& u = g_state.uniforms[0][0];
-                const float* f =
-                    u.address && u.size >= 96 ? reinterpret_cast<const float*>(guest_bytes(u.address)) : nullptr;
-                if (f && std::fabs(f[19]) > 100.0f) samples_wide = false;
-            }
-            if (samples_wide && !g_textures.resolved.empty()) {
-                GpuImage* s0 = g_textures.resolved[0].image ? g_textures.resolved[0].image
-                                                           : image_of(g_textures.resolved[0].texture);
-                if (s0 &&
-                    ((std_ui && vs->hash == "42ea61385aa6a70c" && s0->logical_width == 1920 &&
-                      s0->logical_height == 1080) ||
-                     (blur_grad && s0->logical_width == 480 && s0->logical_height == 270)))
-                    samples_wide = false;
-            }
-        }
-        if (!samples_wide && uw_factor() > 1.0f) {
-            key.uw_x = 1.0f / uw_factor();
-            static const bool powerup_test = std::getenv("NX_UW_POWERUP_TEST") &&
-                                             std::string(std::getenv("NX_UW_POWERUP_TEST")) == "1";
-            bool stock_content = false;
-            if (powerup_test && vs && fs && t.color_count && t.colors[0]) {
-                GpuImage* target = primary_target;
-                const Range& u = g_state.uniforms[0][0];
-                const float* f = u.address && u.size >= 96 ? reinterpret_cast<const float*>(guest_bytes(u.address)) : nullptr;
-                if (target && target->logical_width == 1920 && target->logical_height == 1080 && f) {
-                    // The stock icon and key label have distinct shaders; their transform positions identify the
-                    // fixed stock slot without moving unrelated 80x80 pictures or text in other UI layouts.
-                    if (samples_powerup_icon && vs->hash == "42ea61385aa6a70c" && fs->hash == "5bbd5392666b3406")
-                        stock_content = std::fabs(f[19] + 864.0f) < 128.0f && std::fabs(f[23] - 223.0f) < 128.0f;
-                    if ((vs->hash == "a106c763cf05f818" || vs->hash == "2fc962d8d063c1c9") &&
-                        (fs->hash == "46841c209865a1c0" || fs->hash == "49add6de02fe8180"))
-                        stock_content = std::fabs(f[3] + 836.412f) < 128.0f && std::fabs(f[7] - 413.192f) < 128.0f;
-                }
-            }
-            if (samples_hud_layer || (powerup_test && vs && fs &&
-                ((samples_powerup_candidate &&
-                  ((vs->hash == "42ea61385aa6a70c" && fs->hash == "5bbd5392666b3406") ||
-                   (vs->hash == "6a4179388f4b1b2e" && fs->hash == "846e8143e854b162"))) ||
-                 (samples_stock_shadow && vs->hash == "d0c055be04d18268" && fs->hash == "8886bf302ad2c2aa"))) || stock_content) {
-                anchor_hud_left = true;
-            }
-        }
+        for (const ResolvedTexture& r : g_textures.resolved) samples_wide |= r.image && r.image->uw;
+        if (!samples_wide && uw_factor() > 1.0f) key.uw_x = 1.0f / uw_factor();
     }
     static const bool uw_trace = std::getenv("NX_UW_TRACE") && std::string(std::getenv("NX_UW_TRACE")) == "1";
-    static const bool stock_trace = std::getenv("NX_UW_STOCK_TRACE") && std::string(std::getenv("NX_UW_STOCK_TRACE")) == "1";
-    if (stock_trace && g_uw_wide && !g_state.depth.depth_test && vs && fs && t.color_count && t.colors[0]) {
-        const Range& u = g_state.uniforms[0][0];
-        const float* f = u.address && u.size >= 96 ? reinterpret_cast<const float*>(guest_bytes(u.address)) : nullptr;
-        GpuImage* target = image_of(t.colors[0]);
-        if (f && target && target->logical_width == 1920 && target->logical_height == 1080 &&
-            ((std::fabs(f[3] + 836.412f) < 180.0f && std::fabs(f[7] - 413.192f) < 180.0f) ||
-             (std::fabs(f[19] + 864.0f) < 180.0f && std::fabs(f[23] - 223.0f) < 180.0f))) {
-            std::string src;
-            for (const ResolvedTexture& r : g_textures.resolved) {
-                GpuImage* img = r.texture ? image_of(r.texture) : nullptr;
-                Texture* tex = r.texture ? get<Texture>(r.texture) : nullptr;
-                if (!img || !tex) continue;
-                char b[64]; std::snprintf(b, sizeof b, "%ux%u/f%x ", img->logical_width, img->logical_height, tex->format);
-                src += b;
-            }
-            const std::string sig = vs->hash + ":" + fs->hash + ":" + src;
-            static std::set<std::string> seen_stock;
-            if (seen_stock.size() < 300 && seen_stock.insert(sig).second)
-                log("nvn: stock trace: frame=%llu vs=%s fs=%s pos=%g,%g model=%g,%g sources=%s",
-                    (unsigned long long)g_frame.load(), vs->hash.c_str(), fs->hash.c_str(),
-                    f[3], f[7], f[19], f[23], src.c_str());
-        }
-    }
-    static const bool powerup_trace = std::getenv("NX_UW_POWERUP_TRACE") &&
-                                      std::string(std::getenv("NX_UW_POWERUP_TRACE")) == "1";
-    if (powerup_trace && g_uw_wide && !g_state.depth.depth_test && vs && fs && t.color_count && t.colors[0]) {
-        GpuImage* target = image_of(t.colors[0]);
-        if (target && target->logical_width == 1920 && target->logical_height == 1080) {
-            std::string shapes;
-            for (const ResolvedTexture& r : g_textures.resolved) {
-                GpuImage* img = r.texture ? image_of(r.texture) : nullptr;
-                Texture* tex = r.texture ? get<Texture>(r.texture) : nullptr;
-                if (!img || !tex) continue;
-                char b[64];
-                std::snprintf(b, sizeof b, "%ux%u/f%x%s ", img->logical_width, img->logical_height,
-                              tex->format, img->uw ? "W" : "");
-                shapes += b;
-            }
-            const std::string signature = vs->hash + ":" + fs->hash + ":" + shapes;
-            static std::set<std::string> seen_powerup;
-            if (seen_powerup.size() < 2000 && seen_powerup.insert(signature).second)
-                log("nvn: UW powerup trace: frame=%llu vs=%s fs=%s count=%u sources=%s",
-                    (unsigned long long)g_frame.load(), vs->hash.c_str(), fs->hash.c_str(),
-                    indexed ? unsigned(c.i[0]) : unsigned(c.i[1]), shapes.c_str());
-        }
-    }
-    static const bool marker_trace = std::getenv("NX_UW_MARKER_TRACE") &&
-                                       std::string(std::getenv("NX_UW_MARKER_TRACE")) == "1";
-    if (marker_trace && g_uw_wide && !g_state.depth.depth_test && vs && fs && t.color_count && t.colors[0] &&
-        flower_offset == 0.0f && !anchor_hud_left && g_frame.load() > 1500) {
-        GpuImage* target = image_of(t.colors[0]);
-        const Range& u = g_state.uniforms[0][0];
-        const float* f = u.address && u.size >= 96 ? reinterpret_cast<const float*>(guest_bytes(u.address)) : nullptr;
-        if (target && target->logical_width == 1920 && target->logical_height == 1080 && f &&
-            (std::fabs(f[19]) > 20.0f || std::fabs(f[3]) > 20.0f)) {
-            std::string src;
-            for (const ResolvedTexture& r : g_textures.resolved) {
-                GpuImage* img = r.image;
-                Texture* tex = r.object;
-                if (!img || !tex) continue;
-                char b[64];
-                std::snprintf(b, sizeof b, "%ux%u/f%x ", img->logical_width, img->logical_height, tex->format);
-                src += b;
-            }
-            const std::string sig = vs->hash + ":" + fs->hash + ":" + src;
-            static std::set<std::string> seen_marker;
-            if (seen_marker.size() < 150 && seen_marker.insert(sig).second) {
-                log("uw_marker_trace: frame=%llu vs=%s fs=%s mat=%g,%g model=%g,%g proj=%g,%g f16=%g src=%s",
-                    (unsigned long long)g_frame.load(), vs->hash.c_str(), fs->hash.c_str(), f[3], f[7],
-                    f[19], f[23], f[0], f[5], f[16], src.c_str());
-            }
-        }
-    }
     if (uw_trace && t.color_count && t.colors[0]) {
         Texture* dst = get<Texture>(t.colors[0]);
         GpuImage* image = image_of(t.colors[0]);
@@ -1219,12 +694,6 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
             }
         }
     }
-    if (flags.align && g_uw_wide && vs && fs &&
-        vs->hash == "af561088cd1b1905" && fs->hash == "0bebd775cd1a4238") {
-        key.uw_x = 1.0f;
-        static bool logged = false;
-        if (!logged) { logged = true; log("ultrawide map align test: corrected composite geometry x scale %g", double(key.uw_x)); }
-    }
     key.topology = mode;
     key.attrib_count = uint32_t(std::min<size_t>(g_state.attribs.size(), 16));
     std::copy_n(g_state.attribs.begin(), key.attrib_count, key.attribs);
@@ -1241,13 +710,6 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     key.color_count = t.color_count, key.depth_clamp = g_state.depth_clamp;
     key.depth_bounds = g_state.depth_bounds && vk_features().depthBounds;
     key.alpha_to_coverage = g_state.alpha_to_coverage;
-    // NX_SHADOW_COORD_DEBUG substitutes the receiver FS; make its false-colour output visible regardless of the
-    // game's material blend and channel-mask state so the diagnostic cannot silently look like the normal frame.
-    if (shadow_coord_debug_on() && fs && fs->hash == "1872caa47df3cd7a") {
-        std::memset(key.color.blend_enable, 0, sizeof key.color.blend_enable);
-        std::memset(key.mask.mask, 0x0F, sizeof key.mask.mask);
-        key.alpha_to_coverage = 0;
-    }
     for (uint32_t k = 0; k < t.color_count; k++) {
         GpuImage* img = g_pass_images[k];
         key.color_formats[k] = img ? view_format(*img, t.views.format[k]) : unused_slot_format();
@@ -1314,39 +776,14 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
               float(double(g_state.viewport[2]) * uw_scale_x), float(double(g_state.viewport[3]) * double(scale)),
               g_state.depth_near, g_state.depth_far};
     if (viewport_image && viewport_image->uw && g_state.has_viewport) {
-        vp.x += flower_offset * scale;
-        if (anchor_hud_left)
-            vp.x -= (uw_factor() - 1.0f) * float(g_state.viewport[2]) * scale * 0.5f;
-        if (!flower_offset && !anchor_hud_left && g_state.viewport[0] == 0 &&
+        if (g_state.viewport[0] == 0 &&
             std::fabs(double(g_pass_extent.width) - double(vp.width)) <= 2.0)
             vp.width = float(g_pass_extent.width);
     }
     if (g_state.has_viewport && g_state.viewport[1] == 0 &&
         std::fabs(double(g_pass_extent.height) - double(vp.height)) <= 2.0)
         vp.height = float(g_pass_extent.height);
-    static const std::string offset_trace = [] { const char* e = std::getenv("NX_UW_OFFSET_TRACE"); return e ? e : ""; }();
-    if (!offset_trace.empty()) {
-        static unsigned offset_logs = 0;
-        if (offset_logs < 400 && vs && fs && g_uw_wide &&
-            (vs->hash == "a106c763cf05f818" || vs->hash == "2fc962d8d063c1c9" ||
-             vs->hash == "5587b5f73977f07e")) {
-            if (FILE* marker = std::fopen(offset_trace.c_str(), "rb")) {
-                std::fclose(marker);
-                const Range& u = g_state.uniforms[0][0];
-                const float* f = u.address && u.size >= 96 ? reinterpret_cast<const float*>(guest_bytes(u.address)) : nullptr;
-                if (f && t.color_count && t.colors[0]) {
-                    GpuImage* target = image_of(t.colors[0]);
-                    if (target && target->logical_width == 1920 && target->logical_height == 1080) {
-                        ++offset_logs;
-                        log("UW offset trace: frame=%llu vs=%s fs=%s text=%g,%g model=%g,%g offset=%g hud=%u flower=%u,%g,%g",
-                            (unsigned long long)g_frame.load(), vs->hash.c_str(), fs->hash.c_str(), f[3], f[7], f[19], f[23],
-                            flower_offset, unsigned(anchor_hud_left), unsigned(flower_seen), flower_x, flower_y);
-                    }
-                }
-            }
-        }
-    }
-    // NVN's upper-left window origin (what Wonder sets) maps NDC +Y to the top of the render target, like D3D;
+    // NVN's upper-left window origin (what the games set) maps NDC +Y to the top of the render target, like D3D;
     // Vulkan maps it to the bottom. A negative-height viewport gives NVN's mapping, and with it NVN's front faces.
     // (Before this, the front face was inverted instead: triangles were culled right, but every render target was
     // upside down, which the post chain undid in some scenes and not in others: the first course showed a
@@ -1355,23 +792,13 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     VkRect2D sc{{0, 0}, g_pass_extent};
     if (g_state.has_scissor) {
         const bool uw_vp = viewport_image && viewport_image->uw;
-        const bool settings_text = uw_vp && flags.settings &&
-            vs && vs->hash == "a106c763cf05f818" && fs && fs->hash == "46841c209865a1c0" &&
-            g_state.scissor[0] >= 1100 && g_state.scissor[0] <= 1200 &&
-            g_state.scissor[2] >= 500 && g_state.scissor[2] <= 530 &&
-            g_state.scissor[3] >= 30 && g_state.scissor[3] <= 65;
-        const double sx = (uw_vp && !settings_text) ? uw_scale_x : double(scale);
+        const double sx = uw_vp ? uw_scale_x : double(scale);
         int32_t x = int32_t(std::lround(double(g_state.scissor[0]) * sx));
         int32_t x1 = int32_t(std::lround(double(g_state.scissor[0] + g_state.scissor[2]) * sx));
         int32_t y = int32_t(std::lround(double(g_state.scissor[1]) * double(scale)));
         int32_t y1 = int32_t(std::lround(double(g_state.scissor[1] + g_state.scissor[3]) * double(scale)));
-        if (settings_text) {
-            const int32_t off = int32_t(std::lround((uw_factor() - 1.0f) * 960.0f * scale));
-            x += off;
-            x1 += off;
-        } else if (uw_vp && g_state.scissor[0] == 0 && std::abs(int64_t(g_pass_extent.width) - int64_t(x1)) <= 2) {
+        if (uw_vp && g_state.scissor[0] == 0 && std::abs(int64_t(g_pass_extent.width) - int64_t(x1)) <= 2)
             x1 = int32_t(g_pass_extent.width);
-        }
         if (g_state.scissor[1] == 0 && std::abs(int64_t(g_pass_extent.height) - int64_t(y1)) <= 2)
             y1 = int32_t(g_pass_extent.height);
         uint32_t w = uint32_t(std::max<int32_t>(0, x1 - x));
@@ -1414,29 +841,6 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
                       ((fs && snap_fs.find(fs->hash) != std::string::npos) ||
                        snap_fs.find(vs->hash) != std::string::npos) &&
                       ++snap_count;  // the vertex shader's hash matches too
-    if (fs && fs->hash.rfind("255093ce", 0) == 0 && t.color_count && t.colors[0]) {
-        if (GpuImage* dst = image_of(t.colors[0]); dst && dst->image && dst->logical_width == 1920 &&
-                                                   dst->logical_height == 1080) {
-            draw_end_rendering(cb, 6);
-            fxaa_apply_3d(cb, *dst, g_frame.load(std::memory_order_relaxed));
-            if (ensure_saved_scene(dst->width, dst->height, dst->format)) {
-                VkImageLayout old = dst->layout;
-                transition(cb, *dst, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-                transition(cb, g_saved_scene, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-                VkImageCopy r{};
-                r.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-                r.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-                r.extent = {dst->width, dst->height, 1};
-                p_vkCmdCopyImage(cb, dst->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_saved_scene.image,
-                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
-                if (old != VK_IMAGE_LAYOUT_UNDEFINED) transition(cb, *dst, old);
-                const uint64_t cur_frame = g_frame.load();
-                if (g_last_scene_frame && cur_frame > g_last_scene_frame + 10)
-                    g_pause_resume_frame = cur_frame;
-                g_last_scene_frame = cur_frame;
-            }
-        }
-    }
     if ((snap_by_fs || snap_follow(t, vs, fs, g_textures.handles) || debug_snap_wanted(g_stats.done)) && t.color_count && t.colors[0])
         if (GpuImage* snap = image_of(t.colors[0])) draw_end_rendering(cb, 6), debug_snapshot(cb, *snap, g_stats.done);
     // NX_DUMP_ON_TARGET=<hex NVNtexture*>: every NX_DUMP_FRAMES-th draw into it asks for NX_DUMP_TEXTURES to be read

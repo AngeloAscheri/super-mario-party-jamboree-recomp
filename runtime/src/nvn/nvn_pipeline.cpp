@@ -18,14 +18,12 @@
 #include <tuple>
 #include <type_traits>
 #include <unordered_map>
-#include "map_proxy_debug.h"
 
 #include "nvn_pipeline.h"
 #include "nvn_pipeline_async.h"
 #include "nvn_ultrawide.h"
 #include "platform.h"
 #include "nvn_cpu_profile.h"
-#include "shadow_coord_debug_spv.h"
 
 namespace nx::nvn {
 
@@ -155,14 +153,6 @@ ShaderInfo* load_pipeline_shader(const char hash[16], uint32_t shared, const uin
 
 }  // namespace
 
-bool shadow_coord_debug_on() {
-    static const bool enabled = [] {
-        const char* e = std::getenv("NX_SHADOW_COORD_DEBUG");
-        return e && e[0] == '1';
-    }();
-    return enabled;
-}
-
 // NVN views carry a format: the game renders into RGBA8 textures through sRGB views (the GPU encodes on write and
 // blends in linear) and samples them the same way. Ignoring it lost one conversion per draw: far too much contrast
 // and saturation (docs/nvn/DEBUG.md #29).
@@ -234,32 +224,7 @@ VkShaderModule module_of(const ShaderInfo* s, const uint8_t* kinds = nullptr, ui
         bool is_patched = false;
         const uint8_t* int_kinds = k != std::string(16, '\0') ? reinterpret_cast<const uint8_t*>(k.data()) : nullptr;
         std::vector<uint32_t> code;
-        const char* proxy_debug = std::getenv("NX_UW_MAP_PROXY_TEST");
-        if (proxy_debug && std::strcmp(proxy_debug, "1") == 0 && s->stage == ShaderStage::Fragment && s->hash == "0bebd775cd1a4238") {
-            code.assign(std::begin(kMapProxyDebug), std::end(kMapProxyDebug));
-            log("map proxy test: displaying composite geometry in magenta");
-        } else if (shadow_coord_debug_on() && s->stage == ShaderStage::Fragment && s->hash == "1872caa47df3cd7a") {
-            code.assign(std::begin(kShadowCoordDebugSpirv), std::end(kShadowCoordDebugSpirv));
-            log("nvn/vk: NX_SHADOW_COORD_DEBUG replaces fragment shader %s with projected-coordinate view",
-                s->hash.c_str());
-        } else {
-            code = patched_spirv(s, int_kinds, unwritten, &is_patched);
-        }
-        const char* map_depth_test = std::getenv("NX_UW_MAP_DEPTH_TEST");
-        if (map_depth_test && std::strcmp(map_depth_test, "1") == 0 && s->stage == ShaderStage::Fragment &&
-            s->hash == "0bebd775cd1a4238") {
-            unsigned selects = 0; size_t select_at = 0;
-            for (size_t i = 5; i < code.size();) {
-                uint32_t len = code[i] >> 16, op = code[i] & 0xffff;
-                if (!len || i + len > code.size()) { selects = 0; break; }
-                if (op == 169 && len == 6) { ++selects; select_at = i; }
-                i += len;
-            }
-            if (selects == 1) {
-                code[select_at + 4] = code[select_at + 5];
-                log("ultrawide map depth test: forced visible branch for %s", s->hash.c_str());
-            } else log("ultrawide map depth test: expected one select, found %u", selects);
-        }
+        code = patched_spirv(s, int_kinds, unwritten, &is_patched);
         if (s->stage == ShaderStage::Vertex) clip_z_module(s, code);  // NX_CLIP_Z_PATCH (nvn_spirv_clip.cpp)
         if (uw_x > 0.0f && s->stage == ShaderStage::Vertex) {
             std::vector<uint32_t> scaled;

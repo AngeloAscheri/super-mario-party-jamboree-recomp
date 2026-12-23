@@ -364,7 +364,7 @@ void resolve_sets(const ProgramLayout& layout) {
         for (uint32_t idx : indices) {
             const VkWriteDescriptorSet& w = d.writes[idx];
             SetWrite e;
-            e.binding = w.dstBinding, e.type = uint32_t(w.descriptorType);
+            e.binding = w.dstBinding | w.dstArrayElement << 16, e.type = uint32_t(w.descriptorType);
             if (w.pBufferInfo)
                 e.a = handle_bits(w.pBufferInfo->buffer), e.b = w.pBufferInfo->offset, e.c = w.pBufferInfo->range;
             else if (w.pImageInfo)
@@ -469,10 +469,13 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
             std::memcpy(out.tfe_offset, grade, 16), std::memcpy(out.tfe_vertex_count, grade + 4, 16);
         uint32_t fragment_count = 0;
         for (const auto& [stage, binding] : g_textures.bindings)
-            if (stage->stage == ShaderStage::Fragment) fragment_count = std::max(fragment_count, binding->binding % 128 + 1);
+            if (stage->stage == ShaderStage::Fragment) {
+                if (binding->binding < 256) fragment_count = std::max(fragment_count, binding->binding % 128 + 1);
+            }
         out.frag_scale_count[0] = int32_t(fragment_count);
         for (size_t k = 0; k < g_textures.bindings.size() && k < g_textures.resolved.size(); k++) {
             auto [stage, binding] = g_textures.bindings[k];
+            if (binding->binding >= 256) continue;  // arrays (numbered after both stages) have no scale of their own
             uint32_t slot = binding->binding % 128;
             uint32_t index = stage->stage == ShaderStage::Fragment ? slot : fragment_count + slot;
             if (index < 64 && g_textures.resolved[k].texture) {
@@ -559,30 +562,11 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
                     // 64 KB, so every read past the data returns 0 as on Maxwell.
                     bool indexed = b.set == 0 && b.binding < 64 && (dynamic_uniform_bindings(s) >> b.binding & 1);
                     const uint64_t size = p ? std::min<uint64_t>(r.size, 0x10000) : 0;
-                    // The F1 aspect setting can change this flag while running. Read it once per frame, not once
-                    // per uniform binding, while retaining live switching between aspect ratios.
-                    static uint64_t flag_frame = UINT64_MAX;
-                    static bool map_test = false;
-                    const uint64_t frame = g_frame.load(std::memory_order_relaxed);
-                    if (frame != flag_frame) {
-                        const char* value = std::getenv("NX_UW_MAP_COMPOSITE_TEST");
-                        map_test = value && std::strcmp(value, "1") == 0;
-                        flag_frame = frame;
-                    }
                     const uint64_t ubo_align = vk_robust_ubo_align();
                     const uint64_t pad = vk_robust_buffer_access2()
                                              ? std::max<uint64_t>((size + ubo_align - 1) & ~(ubo_align - 1), ubo_align)
                                              : (indexed ? 0x10000 : 0x1000);
-                    if (map_test && !uw_fragcoord_x_on() && g_uw_wide && p && size >= 68 &&
-                        s->stage == ShaderStage::Fragment && s->hash == "0bebd775cd1a4238" && b.nvn.index == 0 &&
-                        !written_overlaps(p, size)) {
-                        std::vector<uint8_t> copy(p, p + size);
-                        float reciprocal; std::memcpy(&reciprocal, copy.data() + 64, 4);
-                        reciprocal /= uw_factor(); std::memcpy(copy.data() + 64, &reciprocal, 4);
-                        info = buffer_of(cb, copy.data(), size, pad, false, false);
-                        static bool logged = false;
-                        if (!logged) { logged = true; log("ultrawide map composite test: adjusted horizontal sampling reciprocal to %g", double(reciprocal)); }
-                    } else info = buffer_of(cb, p, size, pad);
+                    info = buffer_of(cb, p, size, pad);
                     break;
                 }
                 case NvnSource::StorageBuffer: {
@@ -640,6 +624,7 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w.dstSet = set_of(2);
         w.dstBinding = b->binding;
+        w.dstArrayElement = t.elements[k];
         w.descriptorCount = 1;
         w.descriptorType = VkDescriptorType(b->type);
         w.pImageInfo = &images.back();
@@ -740,11 +725,12 @@ uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
     if (draw_slow(kSlowScratch))
         t = DrawTextures{};
     else
-        t.bindings.clear();
+        t.bindings.clear(), t.elements.clear();
     uint32_t out = 0;
     for (const ShaderInfo* s : shaders)
         for (const DescriptorBinding& b : s->refl.bindings) {
-            if (b.set == 2) t.bindings.push_back({s, &b});
+            if (b.set == 2)
+                for (uint32_t k = 0, n = b.array_stride ? b.count : 1; k < n; k++) t.bindings.push_back({s, &b}), t.elements.push_back(k);
             if (b.set == 3) out |= kNeedBreak;  // storage images change layout
         }
     t.handles.assign(t.bindings.size(), 0);
@@ -759,7 +745,8 @@ uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
         else if (b->nvn.source == NvnSource::HandleInUniform && b->nvn.bank >= 3) {
             const Range& r = g_state.uniforms[st][b->nvn.bank - 3];
             const uint8_t* p = r.address ? guest_bytes(r.address) : nullptr;
-            if (p && uint64_t(b->nvn.word) * 4 + 4 <= r.size) handle = *reinterpret_cast<const uint32_t*>(p + b->nvn.word * 4);
+            const uint64_t at = b->array_stride ? b->array_base + uint64_t(t.elements[k]) * b->array_stride : uint64_t(b->nvn.word) * 4;
+            if (p && at + 4 <= r.size) handle = *reinterpret_cast<const uint32_t*>(p + at);
         }
         t.handles[k] = handle;
         ResolvedTexture& r = t.resolved[k];
@@ -786,7 +773,7 @@ uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
         r.image = img;
         // An integer view behind a float declaration: the module declares it as an integer image, and the sampler
         // filters nearest (integer formats have no linear filtering; Maxwell ignores the filter for them).
-        if (img && b->image.component == ScalarType::Float && !b->image.depth)
+        if (img && b->image.component == ScalarType::Float && !b->image.depth && !b->array_stride)
             if (uint32_t kind = vk_int_kind(view_format(*img, r.view.format))) {
                 note_int_texture(s, b->binding, kind);
                 SamplerInfo nearest = r.sampler;

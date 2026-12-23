@@ -122,7 +122,10 @@ def analyze(m, log=print):
             entries.add(r.addend)
     for a, (mn, op) in insns.items():
         if mn == "bl":
-            entries.add(_imm(IMM.search(op).group(1)))
+            # (data in the code can look like a call out of it: an NRO's build id is in its header, inside the text)
+            t = _imm(IMM.search(op).group(1))
+            if t0 <= t < text_end:
+                entries.add(t)
         elif mn == "adr":
             t = _imm(IMM.search(op).group(1))
             if t0 <= t < text_end and t in insns:

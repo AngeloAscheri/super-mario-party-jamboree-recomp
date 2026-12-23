@@ -360,58 +360,6 @@ void trace_draw(const Targets& t, uint32_t mode, bool indexed, const Cmd& c, con
             fs ? fs->hash.c_str() : "-", indexed ? "indexed" : "arrays", count, instances);
     trace_cube_draw(t, vs, fs, tex_bindings, handles);
     frame_sig_draw(t, indexed, count, instances, fs, tex_bindings, handles);
-    // NX_TRACE_SHADOW_AUX=1: inspect the screen-space auxiliary shadow shader's
-    // c3[18] coordinate transform and its fp_t_tcb_20 binding. This is diagnostic
-    // only: it does not change shader inputs or rendering state.
-    static const bool trace_shadow_aux = std::getenv("NX_TRACE_SHADOW_AUX") != nullptr;
-    static unsigned shadow_aux_logs = 0;
-    static std::map<std::pair<uint64_t, uint64_t>, std::string> shadow_aux_writers;
-    if (trace_shadow_aux) {
-        for (uint32_t k = 0; k < t.color_count && k < 8; ++k) {
-            Texture* target_texture = t.colors[k] ? get<Texture>(t.colors[k]) : nullptr;
-            GpuImage* target_image = t.colors[k] ? image_of(t.colors[k]) : nullptr;
-            if (!target_texture || !target_image || !(target_texture->flags & 0x8) ||
-                target_texture->width > 512 || target_texture->height > 288 ||
-                uint64_t(target_texture->width) * 9 + 16 < uint64_t(target_texture->height) * 16 ||
-                uint64_t(target_texture->width) * 9 > uint64_t(target_texture->height) * 16 + 16)
-                continue;
-            char writer[256];
-            std::snprintf(writer, sizeof writer, "frame %llu draw %llu %ux%u -> %ux%u scale %.3f",
-                          (unsigned long long)g_frame.load(), (unsigned long long)g_stats.done,
-                          target_texture->width, target_texture->height, target_image->width, target_image->height,
-                          target_image->render_scale);
-            shadow_aux_writers[{target_texture->pool, target_texture->offset}] = writer;
-        }
-    }
-    if (trace_shadow_aux && vs && fs && vs->hash == "f11da12dbf3ab8e2" &&
-        fs->hash == "1872caa47df3cd7a" && shadow_aux_logs < 128) {
-        shadow_aux_logs++;
-        const Range& u = g_state.uniforms[1][0];
-        if (u.address && u.size >= 19 * 16)
-            if (const auto* f = reinterpret_cast<const float*>(guest_bytes(u.address)))
-                log("shadow-aux frame %llu draw %llu target-scale %.3f fs-c3[18] @%llx: %g %g %g %g",
-                    (unsigned long long)g_frame.load(), (unsigned long long)g_stats.done,
-                    t.color_count && t.colors[0] && image_of(t.colors[0]) ? image_of(t.colors[0])->render_scale : 1.0f,
-                    (unsigned long long)u.address, f[72], f[73], f[74], f[75]);
-        for (size_t j = 0; j < tex_bindings.size() && j < handles.size(); j++) {
-            const DescriptorBinding* binding = tex_bindings[j].second;
-            if (!binding || binding->name != "fp_t_tcb_20") continue;
-            uint64_t texture = 0;
-            SamplerInfo sampler;
-            ViewInfo view;
-            texture_for(handles[j], texture, sampler, &view);
-            Texture* tx = texture ? get<Texture>(texture) : nullptr;
-            GpuImage* image = texture ? image_of(texture) : nullptr;
-            const auto writer = tx ? shadow_aux_writers.find({tx->pool, tx->offset}) : shadow_aux_writers.end();
-            log("shadow-aux input frame %llu draw %llu slot %u texture %llx pool %llx offset %llx guest %ux%u "
-                "host %ux%u scale %.3f last-writer {%s}",
-                (unsigned long long)g_frame.load(), (unsigned long long)g_stats.done, binding->binding,
-                (unsigned long long)texture, (unsigned long long)(tx ? tx->pool : 0),
-                (unsigned long long)(tx ? tx->offset : 0), tx ? tx->width : 0, tx ? tx->height : 0,
-                image ? image->width : 0, image ? image->height : 0, image ? image->render_scale : 1.0f,
-                writer != shadow_aux_writers.end() ? writer->second.c_str() : "not seen as a small color target");
-        }
-    }
     // NX_TRACE_SHADOWS=1: log each distinct draw that samples a depth-compare texture. This is useful for
     // correlating shadow sampling with the internally scaled render target, without dumping every draw every frame.
     static const bool trace_shadows = std::getenv("NX_TRACE_SHADOWS") != nullptr;

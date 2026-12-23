@@ -15,7 +15,7 @@ This repository holds no code, data or keys from the game, and none will be acce
 the game you own with its update, already extracted to `exefs/` and `romfs/`. The project does not say how to get one,
 and does not include tools that decrypt it.
 
-- Title `0100965017338000`, update `v458752`. Other versions are not supported.
+- Title `0100965017338000`, update 2.3.0 (`v458752`). Other versions are not supported.
 - Everything made from the game stays in `private/`, which git ignores.
 
 The port is offline: it opens no connection to Nintendo or to anyone else.
@@ -32,20 +32,20 @@ You need Clang, CMake, Ninja, Python 3 with `capstone`, `lz4` and `zstandard`, a
 translator ([docs/nvn/TRANSLATOR.md](docs/nvn/TRANSLATOR.md)). Allow about 16 GB of RAM.
 
 ```sh
-mkdir -p private/jamboree/extract && ln -s /path/to/dump private/jamboree/dump      # dump/exefs, dump/romfs
-ln -s ../dump/exefs private/jamboree/exefs; ln -s ../../dump/romfs private/jamboree/extract/romfs
-
-python3 tools/recompile.py --dump private/jamboree/dump --out private/jamboree/gen --jobs 16    # game code -> C++
-python3 tools/maxwell/extract_bezel_shaders.py private/jamboree/extract/romfs private/jamboree/shaders_extracted
-spirv_harness --batch private/jamboree/shaders_extracted --out private/jamboree/spirv --jobs 8 --no-val
-tools/build_ffmpeg.sh                                                                # the movies' H.264 decoder
-JOBS=16 tools/build.sh                                                               # program and game library
+python3 tools/setup_game.py setup --exefs /path/to/exefs --romfs /path/to/romfs --jobs 16
+NX_DATA_ROOT=private/jamboree private/jamboree/build/jamboree --play
 ```
 
-The movies need an FFmpeg with an H.264 decoder. `tools/build_ffmpeg.sh` downloads and builds a small LGPL one (it
-checks the archives' hashes); without it the system's FFmpeg is used, which on some distributions has no H.264.
+`setup_game.py` does everything your copy needs: it reads the executable, links the RomFS, translates the shaders (tell
+it where the translator is with `NX_SPIRV_HARNESS`), draws the button font, builds FFmpeg, recompiles the game and
+compiles it. It skips what is already done, so run it again after updating. The first time takes a good while, nearly all of
+it compiling. To build only the program afterwards: `JOBS=16 tools/build.sh`.
 
-Not covered here yet: the button font and the table of shader programs. One setup script for all of it is planned.
+The movies need an FFmpeg with an H.264 decoder. `tools/build_ffmpeg.sh`, which the setup runs, downloads and builds a
+small LGPL one (it checks the archives' hashes); without it the system's FFmpeg is used, which on some distributions has
+no H.264.
+
+The unit tests need no game files: configure with `-DNX_TESTS=ON`, build and run `ctest`.
 
 ## How it works
 

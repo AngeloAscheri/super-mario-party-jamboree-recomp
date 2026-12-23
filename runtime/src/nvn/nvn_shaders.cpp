@@ -177,6 +177,7 @@ bool make_shader_info(const uint8_t* code, const uint8_t* control, std::vector<u
     place_geometry_bindings(spirv);
     if (!reflect_spirv(spirv.data(), spirv.size(), out.refl, error)) return false;
     out.stage = out.refl.stage;
+    index_texture_arrays(spirv, out.refl);
     out.spirv = std::move(spirv);
     if (c.const_size) {
         if (uint64_t(c.const_offset) + c.const_size > c.code_size) return fail("constant data outside the code block");

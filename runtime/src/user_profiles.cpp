@@ -36,7 +36,7 @@ Database load(const std::filesystem::path& root) {
     auto invalid = [&] { db.valid = false; return db; };
     std::string magic;
     size_t selected = 0, count = 0;
-    if (!(f >> magic >> selected >> count) || magic != "SUPERWONDERS_PROFILES_1" || count == 0 || count > 8)
+    if (!(f >> magic >> selected >> count) || magic != "SMP_RECOMP_PROFILES_1" || count == 0 || count > 8)
         return invalid();
     std::vector<User> users;
     for (size_t i = 0; i < count; ++i) {
@@ -60,7 +60,7 @@ bool save(const std::filesystem::path& root, const Database& db) {
     {
         std::ofstream f(tmp, std::ios::trunc);
         if (!f) return false;
-        f << "SUPERWONDERS_PROFILES_1 " << db.selected << ' ' << db.users.size() << '\n';
+        f << "SMP_RECOMP_PROFILES_1 " << db.selected << ' ' << db.users.size() << '\n';
         for (const User& u : db.users)
             f << std::hex << u.hi << ' ' << u.lo << std::dec << ' ' << std::quoted(u.name) << ' ' << std::quoted(u.icon) << '\n';
         f.flush();
@@ -195,23 +195,22 @@ bool copy_save(const std::filesystem::path& root, const User& source, const User
     return copy_save_dir(save_path(root, source), save_path(root, destination), backup, error);
 }
 
+constexpr const char* kSaveFile = "bqSaveData";  // the game's own name; bqSaveData2 beside it
+
 bool import_save(const std::filesystem::path& root, const std::filesystem::path& source_dir,
                  const User& destination, std::filesystem::path& backup, std::string& error) {
     namespace fs = std::filesystem;
     backup.clear(); error.clear();
-    auto has_sav = [](const fs::path& dir) {
+    auto has_save = [](const fs::path& dir) {
         std::error_code ec;
         if (!fs::is_directory(dir, ec) || ec) return false;
-        for (const auto& entry : fs::directory_iterator(dir, ec)) {
-            if (!ec && entry.is_regular_file(ec) && entry.path().extension() == ".sav") return true;
-        }
-        return false;
+        return fs::is_regular_file(dir / kSaveFile, ec) && !ec;
     };
     fs::path from = source_dir;
-    if (!has_sav(from)) {
-        if (has_sav(source_dir / "0")) from = source_dir / "0";
+    if (!has_save(from)) {
+        if (has_save(source_dir / "0")) from = source_dir / "0";
         else {
-            error = "Selected folder does not contain Wonder save files (*.sav).";
+            error = "Selected folder does not contain the game's save (bqSaveData).";
             return false;
         }
     }
@@ -223,11 +222,10 @@ std::vector<EmulatorSave> detect_emulator_saves() {
     std::vector<EmulatorSave> out;
     std::error_code ec;
 
-    auto is_wonder_save = [](const fs::path& dir) {
+    auto is_save = [](const fs::path& dir) {
         std::error_code lec;
         if (!fs::is_directory(dir, lec) || lec) return false;
-        return fs::is_regular_file(dir / "game_data.sav", lec) && !lec &&
-               fs::is_regular_file(dir / "game_account.sav", lec) && !lec;
+        return fs::is_regular_file(dir / kSaveFile, lec) && !lec;
     };
     auto add_unique = [&](std::string label, const fs::path& p) {
         const fs::path norm = p.lexically_normal();
@@ -276,9 +274,9 @@ std::vector<EmulatorSave> detect_emulator_saves() {
                 if (dec) break;
                 std::error_code uec;
                 if (!uid_dir.is_directory(uec) || uec) continue;
-                for (const char* tid : {"010015100B514000", "010015100b514000"}) {
+                for (const char* tid : {"0100965017338000"}) {
                     const fs::path candidate = uid_dir.path() / tid;
-                    if (is_wonder_save(candidate)) {
+                    if (is_save(candidate)) {
                         add_unique("Eden (" + short_id(uid_dir.path().filename().string()) + ")", candidate);
                     }
                 }
@@ -295,7 +293,7 @@ std::vector<EmulatorSave> detect_emulator_saves() {
             if (!slot_parent.is_directory(sec) || sec) continue;
             const fs::path slot0 = slot_parent.path() / "0";
             const fs::path slot1 = slot_parent.path() / "1";
-            const fs::path candidate = is_wonder_save(slot0) ? slot0 : (is_wonder_save(slot1) ? slot1 : fs::path{});
+            const fs::path candidate = is_save(slot0) ? slot0 : (is_save(slot1) ? slot1 : fs::path{});
             if (!candidate.empty()) {
                 std::string id = slot_parent.path().filename().string();
                 size_t nz = id.find_first_not_of('0');

@@ -71,7 +71,7 @@ void test_pad_start() {
     desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
     desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
     desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
-    desc.name = "SuperWonders test pad";
+    desc.name = "Jamboree Recomp test pad";
     const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
     g_pad = id ? SDL_OpenJoystick(id) : nullptr;
     log("test pad: %s, %zu presses", g_pad ? "attached" : SDL_GetError(), g_script.size());

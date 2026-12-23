@@ -66,7 +66,7 @@ static void write_log_line(const char* buf) {
         std::string def = plat::data_root() + "/nx.log";  // direct Explorer launch uses the same log location as the old batch launcher
 #else
         // A developer's private/<game> keeps it at private/nx.log, where the test tools read it; a release's data
-        // folder ($XDG_DATA_HOME/superwonders, a portable data/) keeps it inside, with everything else of the player's.
+        // folder ($XDG_DATA_HOME/smp-recomp, a portable data/) keeps it inside, with everything else of the player's.
         const std::string root = plat::data_root();
         std::string def = root == game::kInfo.pc_data_root ? root + "/../nx.log" : root + "/nx.log";
 #endif
@@ -311,7 +311,11 @@ static const LoadedModule& add_module(const ModuleInfo& m) {
     if (n == kModuleSlots) fatal("too many modules");
     LoadedModule& lm = g_modules[n];
     lm = {&m, m.base, mapped_size(m), new Fn[m.text_size / 4]()};
-    for (size_t k = 0; k < m.func_count; k++) lm.table[m.funcs[k].offset / 4] = m.funcs[k].fn;
+    for (size_t k = 0; k < m.func_count; k++) {
+        if (m.funcs[k].offset >= m.text_size)
+            fatal("%s: function at %llx, outside its code", m.name, (unsigned long long)m.funcs[k].offset);
+        lm.table[m.funcs[k].offset / 4] = m.funcs[k].fn;
+    }
     g_module_count.store(n + 1, std::memory_order_release);
     const uint64_t first = (m.base - kModuleBase) / kModuleSlot;
     const uint64_t last = (m.base + lm.size - 1 - kModuleBase) / kModuleSlot;

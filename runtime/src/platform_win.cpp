@@ -821,11 +821,6 @@ static void apply_aspect_env(PcMenuState& state) {
     _putenv_s("NX_ASPECT_PROFILE", ratio == 1 ? "21:9" : ratio == 2 ? "32:9" : ratio == 3 ? "16:10" : ratio == 4 ? "48:9" : "16:9");
     _putenv_s("NX_ULTRAWIDE", uw ? uw_res : "0");
     _putenv_s("NX_RESOLUTION", uw ? uw_res : "1920x1080");
-    const char* flags[] = {"NX_TERRAIN_MOD_ASPECT_TEST", "NX_UW_POWERUP_TEST", "NX_UW_FLOWER_TEST",
-        "NX_UW_MAP_ALIGN_TEST", "NX_UW_MAP_COMPOSITE_TEST", "NX_UW_MAP_CARD_TEST",
-        "NX_UW_MAP_MARKERS_TEST", "NX_UW_MAP_DETAIL_TEST", "NX_UW_SETTINGS_SCISSOR_TEST"};
-    for (const char* flag : flags) _putenv_s(flag, wide ? "1" : "0");
-    _putenv_s("NX_UW_FLOWER_ALT_TEST", "0");
 }
 
 static void ensure_dpi_aware() {
@@ -2668,7 +2663,7 @@ void show_fatal_error(const char* message) {
     if (!message || !*message || std::getenv("NX_HEADLESS")) return;
     std::wstring body = utf16(message);
     body += L"\n\nSee nx.log in your data folder for details.";
-    MessageBoxW(nx::g_window, body.c_str(), L"SuperWonders - Fatal Error", MB_OK | MB_ICONERROR);
+    MessageBoxW(nx::g_window, body.c_str(), L"Jamboree Recomp - Fatal Error", MB_OK | MB_ICONERROR);
 }
 
 void pick_folder(const std::string& title, const std::string& start, std::function<void(std::string)> done) {

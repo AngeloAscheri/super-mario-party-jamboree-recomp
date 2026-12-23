@@ -59,7 +59,7 @@ void submit_done() {
 }
 
 // Where the game waits for the replay (docs/nvn/android-perf/PHASE3.md I1): calls, the ones that blocked and for how
-// long, per 600 presents; frame_ns is this main-thread frame's blocked time, for the hitch lines (frame_time_probe).
+// long, per 600 presents; frame_ns is this main-thread frame's blocked time, for the hitch lines.
 struct WaitSite {
     const char* name;
     std::atomic<uint64_t> calls{0}, blocked{0}, ns{0}, frame_ns{0};
@@ -244,58 +244,9 @@ void WindowGetPresentInterval(CPU& c) {
     c.x[0] = w ? uint64_t(w->interval) : 1;
 }
 
-// Our governor over the game's (NX_GOVERNOR; on by default on Android unless NX_MAX_INTERVAL is set). The game's own
-// rule (below) locks 30 fps after 3 frames over 15.83 ms; at 30 fps a phone lowers its clocks, every frame then takes
-// longer, and it never leaves 30 (a Galaxy S23 sat at 30 fps in course with frames that run at 60 when allowed).
-// This one holds 60 (the game's maximum clamped to 1) while it is kept: it watches the main thread's loop period over
-// 120-frame windows, and when two windows in a row had over 20% of their frames past 20 ms (the game would run
-// visibly slow; one window is a scene load), it hands the choice back to the game (30 fps at the right speed) for a
-// while, then tries 60 again, skipping the first 90 frames of a try (the clocks ramp up from the 30-fps level). The
-// wait doubles after each failed try (10 s, 20 s, ... 80 s) and resets once a try holds. Returns 1 (clamp) or 0.
-uint32_t governor_max(uint64_t now) {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_GOVERNOR");
-#if defined(__ANDROID__)
-        return !(e && e[0] == '0');
-#else
-        return e && e[0] == '1';
-#endif
-    }();
-    if (!on) return 0;
-    static uint64_t last = 0, frames = 0, slow = 0, game_until = 0, warm_until = 0, backoff = 600, n = 0;
-    static int bad_windows = 0, held_windows = 0;
-    uint64_t period = last ? now - last : 0;
-    last = now;
-    n++;
-    if (n < game_until) return 0;
-    if (n == game_until) frames = slow = 0, bad_windows = 0, warm_until = n + 90;
-    if (n < warm_until) return 1;
-    frames++, slow += period > 20'000'000ull;
-    if (frames < 120) return 1;
-    bool held = slow * 5 <= frames;
-    if (!held || held_windows++ % 30 == 0)
-        log("nvn: governor: %llu of %llu frames over 20 ms%s", (unsigned long long)slow, (unsigned long long)frames,
-            held ? ": 60 fps holds" : bad_windows ? ": back to the game's choice" : " (once: still 60)");
-    frames = slow = 0;
-    if (held) {
-        bad_windows = 0, backoff = 600;
-        return 1;
-    }
-    held_windows = 0;
-    if (++bad_windows < 2) return 1;
-    game_until = n + backoff;
-    backoff = std::min<uint64_t>(backoff * 2, 4800);
-    return 0;
-}
-
-// Wonder's sead::GameFramework::procFrame_ override (main+e15ec) picks the interval every frame from the main
-// thread's last frame time, fw[0x118] (GetSystemTick ticks from the end of the previous present wait to the end of
-// this frame's calc and draw recording): 2 when it reaches 15.83 ms, locked after 3 slow frames, back to 1 after 15
-// fast ones (docs/nvn/DEBUG.md #43). From that call site (lr main+e16ac, x19 = the framework): a histogram of that
-// time every 600 frames, and NX_MAX_INTERVAL=1 clamps the game's own maximum to 1 (fields 0x24c/0x264/0x268).
 std::atomic<int> g_frame_cap{60};  // set_frame_cap: 30, 60, 90, 120, 144 or 240
 std::atomic<int> g_cap_hold{0};    // hold_frame_cap: a lower cap for a moment the game needs at its own rate, 0: none
-std::atomic<int> g_scene_cap_hold{0}; // independent of the Wonder Seed's temporary hold
+std::atomic<int> g_scene_cap_hold{0}; // a scene's own cap, independent of the temporary hold
 int frame_cap_setting() {
     static const int forced = [] {
         const char* e = std::getenv("NX_FPS_CAP");
@@ -312,80 +263,7 @@ int frame_cap_setting() {
     return forced ? forced : g_frame_cap.load(std::memory_order_relaxed);
 }
 
-// The 30 fps cap: the game's own interval set to 2 (fw[0x264], fw[0x268] and the value it presents with), the mode
-// its governor picks under load. The game then steps its logic two vsyncs per frame and keeps full speed; waiting
-// longer between presents alone would halve its speed (its step follows the interval it chose, not wall time).
-void frame_time_probe(CPU& c) {
-    const LoadedModule* m = module_at(c.x[30]);
-    if (!m || !c.x[19]) return;
-    const uint64_t lr_off = c.x[30] - m->base;
-    if (lr_off != 0xe16ac && lr_off != 0xcfde4) return;  // 1.0.0, 1.2.1 (sead::GameFramework::procFrame_)
-    plat::perf_hint_thread();  // the game's main thread makes the frame too (ADPF, PLAN.md R2)
-    plat::frame_thread_tick(1);
-    static const char* max_env = std::getenv("NX_MAX_INTERVAL");
-    static uint32_t game_max = 0;  // the game's own maximum (fw[0x24c]), restored when the governor lets go
-    if (!game_max) game_max = ld<uint32_t>(c.x[19] + 0x24c);
-    uint32_t max = max_env && std::atoi(max_env) >= 1 ? uint32_t(std::atoi(max_env))
-                 : frame_cap() >= 60                  ? 1u
-                                                      : governor_max(plat::monotonic_ns());
-    if (!max && !max_env && game_max) st<uint32_t>(c.x[19] + 0x24c, game_max);
-    if (max >= 1) {
-        st<uint32_t>(c.x[19] + 0x24c, max);
-        if (ld<uint32_t>(c.x[19] + 0x268) > max) st<uint32_t>(c.x[19] + 0x268, max);
-        if (ld<uint32_t>(c.x[19] + 0x264) > max) st<uint32_t>(c.x[19] + 0x264, max);
-        if (int(c.x[1]) > int(max)) c.x[1] = max;
-    }
-    static int applied_cap = 60;
-    const int cap = frame_cap();
-    if (cap == 30) {
-        if (ld<uint32_t>(c.x[19] + 0x24c) < 2) st<uint32_t>(c.x[19] + 0x24c, 2);
-        st<uint32_t>(c.x[19] + 0x264, 2);
-        st<uint32_t>(c.x[19] + 0x268, 2);
-        if (int(c.x[1]) < 2) c.x[1] = 2;
-    } else if (applied_cap == 30) {  // back to 60: release the game's interval (else it stays locked at 2)
-        st<uint32_t>(c.x[19] + 0x264, 1);
-        st<uint32_t>(c.x[19] + 0x268, 1);
-        if (game_max) st<uint32_t>(c.x[19] + 0x24c, game_max);
-        c.x[1] = 1;
-        log("nvn: frame cap back to 60: the game's interval released");
-    }
-    applied_cap = cap;
-    static uint64_t bins[5] = {}, frames = 0;
-    double ms = double(ld<uint64_t>(c.x[19] + 0x118)) / 19200.0;
-    // A main-thread frame over 33 ms: what it waited on (PHASE3.md I1), its CPU time, faults and switches since the
-    // last call, and how much of it a memory-guard read covered (PHASE4.md H0). NX_HITCH_LINES lines at most (300).
-    static int hitches = 0;
-    static const int max_hitches = std::getenv("NX_HITCH_LINES") ? std::atoi(std::getenv("NX_HITCH_LINES")) : 300;
-    static uint64_t cpu_prev = 0;
-    static long faults_prev[2] = {}, switches_prev[2] = {};
-    uint64_t cpu = 0, now = plat::monotonic_ns();
-    long faults[2], switches[2];
-    plat::thread_counters(cpu, faults, switches);
-    if (ms >= 33 && hitches < max_hitches && cpu_prev) {
-        hitches++;
-        uint64_t span = uint64_t(ms * 1e6);
-        log("hitch: frame %llu, main thread %.1f ms (cpu %.1f), blocked: sync %.1f, finish %.1f, invalidate %.1f, "
-            "finalize %.1f ms; faults %ld/%ld, switches %ld/%ld; guard read %.1f ms",
-            (unsigned long long)g_frame.load(), ms, double(cpu - cpu_prev) / 1e6,
-            double(g_wait_sites[0].frame_ns) / 1e6, double(g_wait_sites[1].frame_ns) / 1e6,
-            double(g_wait_sites[2].frame_ns) / 1e6, double(g_wait_sites[3].frame_ns) / 1e6, faults[0] - faults_prev[0],
-            faults[1] - faults_prev[1], switches[0] - switches_prev[0], switches[1] - switches_prev[1],
-            double(plat::memguard_overlap_ns(now > span ? now - span : 0, now)) / 1e6);
-    }
-    cpu_prev = cpu;
-    for (int k = 0; k < 2; k++) faults_prev[k] = faults[k], switches_prev[k] = switches[k];
-    for (WaitSite& w : g_wait_sites) w.frame_ns = 0;
-    bins[ms < 12 ? 0 : ms < 15.83 ? 1 : ms < 20 ? 2 : ms < 33 ? 3 : 4]++;
-    if (++frames % 600 == 0) {
-        log("nvn: main-thread frame time over 600 frames: <12 ms %llu, <15.8 %llu, <20 %llu, <33 %llu, more %llu",
-            (unsigned long long)bins[0], (unsigned long long)bins[1], (unsigned long long)bins[2],
-            (unsigned long long)bins[3], (unsigned long long)bins[4]);
-        for (auto& b : bins) b = 0;
-    }
-}
-
 void WindowSetPresentInterval(CPU& c) {
-    frame_time_probe(c);
     if (auto* w = get<Window>(c.x[0])) {
         static int logged = 0;
         if (w->interval != int(c.x[1]) && logged++ < 50)
@@ -535,7 +413,7 @@ int frame_cap() {
 
 uint64_t pace_present_now() { return pace_present(g_present_interval.load(std::memory_order_relaxed)); }
 
-// A game asks for its own rate for a moment (games/wonder/seed_guard.cpp): the cap drops to fps until released
+// A game asks for its own rate for a moment (hold_frame_cap): the cap drops to fps until released
 // (0), the setting is untouched. held_frame_cap() is the hold in force (0: none).
 void hold_frame_cap(int fps) {
     g_cap_hold.store(fps, std::memory_order_relaxed);
