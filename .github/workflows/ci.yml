@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  content-guard:
+    # No game content, keys or generated game code in the repository.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 tools/check_content.py
+
+  runtime:
+    # The runtime, without the game, and the unit tests that need neither game files nor a GPU.
+    runs-on: ubuntu-latest
+    container: fedora:45
+    steps:
+      - name: Tools
+        run: >-
+          dnf install -y --setopt=install_weak_deps=False git clang lld cmake ninja-build glslc pkgconf SDL3-devel
+          vulkan-loader-devel ffmpeg-free-devel python3-fonttools
+      - uses: actions/checkout@v7
+      - name: Configure
+        run: >-
+          cmake -S . -B build -G Ninja -DNX_GAME=jamboree -DNX_GAME_LIBRARY=ON -DNX_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
+          -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld
+      - name: Build
+        run: ninja -C build jamboree $(ninja -C build -t targets all | grep -oE '^[a-z_]+_test:' | tr -d ':')
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -E astc_gpu

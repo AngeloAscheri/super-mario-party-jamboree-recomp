@@ -1,0 +1,31 @@
+name: Bug report
+description: The build, a tool or the game does something wrong
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened and what you expected
+      description: For a problem in the game, the board, minigame or menu it happens in.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps and command
+  - type: textarea
+    id: log
+    attributes:
+      label: Log or output
+      description: Run with NX_LOG=nx.log and paste the end of it. Never attach game files.
+      render: text
+  - type: input
+    id: system
+    attributes:
+      label: OS, CPU, GPU and driver
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
