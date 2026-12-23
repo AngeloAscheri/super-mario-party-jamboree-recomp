@@ -533,6 +533,16 @@ void start_render_thread(CPU& c) {
     if (rc) log("audio: CreateThread failed (%llx)", (unsigned long long)rc);
 }
 
+// Where AudioRenderSystem keeps a field, read from its getter (`ldr w0, [x0, #offset]; ret`): it moves between SDK
+// versions (the execution mode is at +0x2d0 in Wonder's and at +0x2d8 in Jamboree's). 0: no such getter.
+uint32_t getter_offset(const char* symbol) {
+    uint64_t fn = find_symbol(symbol);
+    if (!fn) return 0;
+    uint32_t load = ld<uint32_t>(fn), ret = ld<uint32_t>(fn + 4);
+    if ((load & 0xffc003ff) != 0xb9400000 || ret != 0xd65f03c0) return 0;
+    return (load >> 10 & 0xfff) * 4;
+}
+
 // OpenAudioRenderer(AudioRendererHandle*, os::SystemEvent*, const AudioRendererParameter&, void* work, size_t)
 void OpenAudioRenderer(CPU& c) {
     static uint64_t real = find_symbol(
@@ -550,14 +560,21 @@ void OpenAudioRenderer(CPU& c) {
     log("audio: renderer opened (result %llx), impl %llx", (unsigned long long)rc, (unsigned long long)impl);
     if (!impl) return;
     // ExecuteAudioRendererRendering only renders in the manual execution mode on the CPU rendering device
-    // (AudioRenderSystem::GetExecutionMode / GetRenderingDevice == 1, at render system + 0x2d0 / + 0x2d4); the game
+    // (AudioRenderSystem::GetExecutionMode / GetRenderingDevice == 1); the game
     // opens the renderer in the automatic mode, where the ADSP renders on its own. Our 5 ms thread is that ADSP, so
     // the renderer is switched to manual/CPU; otherwise every call failed with 0x40299 and nothing was ever rendered
     // (streamed music never advanced, and the opening cutscene waited for it forever).
     uint64_t system = impl + 0x60;
-    log("audio: execution mode %u, rendering device %u -> 1, 1", ld<uint32_t>(system + 0x2d0), ld<uint32_t>(system + 0x2d4));
-    st<uint32_t>(system + 0x2d0, 1);
-    st<uint32_t>(system + 0x2d4, 1);
+    const uint32_t mode = getter_offset("_ZNK2nn5audio6server17AudioRenderSystem16GetExecutionModeEv");
+    const uint32_t device = getter_offset("_ZNK2nn5audio6server17AudioRenderSystem18GetRenderingDeviceEv");
+    if (mode && device) {
+        log("audio: execution mode %u (+%x), rendering device %u (+%x) -> 1, 1", ld<uint32_t>(system + mode), mode,
+            ld<uint32_t>(system + device), device);
+        st<uint32_t>(system + mode, 1);
+        st<uint32_t>(system + device, 1);
+    } else {
+        log("audio: the renderer's execution mode was not found in this sdk: there will be no sound");
+    }
     {
         std::lock_guard lk(g_renderers_lock);
         g_renderers.push_back(impl);

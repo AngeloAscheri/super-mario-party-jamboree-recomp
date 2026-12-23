@@ -45,6 +45,12 @@ the 32 textures. `tests/shader_cache_test.cpp` checks that every array of every 
 A pass that draws with an EQUAL depth test after a depth prepass needs an exact test (grass, bushes): the positions are
 `Invariant`, so it works on desktop GPUs. `NX_EQUAL_EXACT=0` relaxes it, as the base did for Metal.
 
+## Sound
+
+The game uses the SDK's `AudioRenderer`, rendered in process (`hle_audio.cpp`), as Wonder does. Its execution mode is at
+another offset than in Wonder's SDK, so it is read from the SDK's own getter. A run is silent if the log says
+`audio: ... last result 40299`; headless runs have no sound device, but `audio: mix out: peak ...` shows the level.
+
 ## Not done
 
 - Tessellation: 5 shaders (4 evaluation, 1 control) have no stage in the runtime.
