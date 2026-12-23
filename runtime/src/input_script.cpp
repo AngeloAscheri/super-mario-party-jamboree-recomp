@@ -2,6 +2,9 @@
 // fixed times after the first pad read, e.g. "70:A:0.2;74:A:0.2;80:RIGHT:5" (buttons: A B X Y L R ZL ZR PLUS MINUS
 // LEFT RIGHT UP DOWN; the directions also push the left stick). Added on top of the real pad and keyboard.
 //
+// NX_INPUT_SCRIPT=@<file>: the presses are taken from what is appended to the file while the game runs, their seconds
+// counted from when each piece is read (`echo "0:A:0.2;1:DOWN:0.2" >> file`): driving a run by hand, from a shell.
+//
 // NX_INPUT_RECORD=1: what the player does is written in that same format, to <data root>/input_record.txt
 // (a path instead is the frame recorder's, play.cpp): every press of a button, and the stick past half way as a direction, from the first
 // pad read. Played back through NX_INPUT_SCRIPT, a test run follows a real player's run instead of a blind script.
@@ -105,6 +108,28 @@ void record(const PadState& p, uint64_t now_ns) {
     }
 }
 
+// The complete lines added to `path` since the last call, at most every 50 ms; presses already over are dropped.
+void read_live(const char* path, double now, std::vector<Press>& script) {
+    static double next = 0;
+    static long at = 0;
+    if (now < next) return;
+    next = now + 0.05;
+    FILE* f = fopen_utf8(path, "r");
+    if (!f) return;
+    std::string text;
+    char buf[4096];
+    std::fseek(f, at, SEEK_SET);
+    while (size_t n = std::fread(buf, 1, sizeof buf, f)) text.append(buf, n);
+    std::fclose(f);
+    const size_t end = text.rfind('\n');
+    if (end == std::string::npos) return;
+    text.resize(end + 1);
+    at += long(text.size());
+    std::replace(text.begin(), text.end(), '\n', ';');
+    std::erase_if(script, [now](const Press& p) { return p.at + p.hold < now; });
+    for (Press p : parse(text.c_str())) p.at += now, script.push_back(p);
+}
+
 }  // namespace
 
 void set_input_recording(bool on) {
@@ -144,9 +169,12 @@ void input_script(PadState& p) {
     const uint64_t now_ns = monotonic_ns();
     if (recording) record(p, now_ns);  // what the player did, before the script adds to it
     if (!env) return;
-    static const std::vector<Press> script = parse(env);
-    static const uint64_t start = monotonic_ns();
+    static const uint64_t start = now_ns;
     double t = double(now_ns - start) / 1e9;
+    static std::mutex mu;  // the live script grows
+    std::lock_guard lk(mu);
+    static std::vector<Press> script = env[0] == '@' ? std::vector<Press>() : parse(env);
+    if (env[0] == '@') read_live(env + 1, t, script);
     for (const Press& s : script)
         if (t >= s.at && t < s.at + s.hold) {
             p.buttons |= s.bits;

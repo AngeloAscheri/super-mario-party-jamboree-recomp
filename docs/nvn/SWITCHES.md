@@ -28,6 +28,8 @@ README.
 | `NX_SKIP_FS=<hash>,<hash>` | drops draws with those fragment shaders (measure what they cost, or hide a broken one) | nvn_draw.cpp |
 | `NX_FREE_FS=<hash>:<d\|c\|dc>` | draws with that fragment shader without the depth test (d) or culling (c) | nvn_draw.cpp |
 | `NX_INPUT_SCRIPT="<s>:<button>:<hold s>;..."` | presses buttons at times after the first pad read (A B X Y L R ZL ZR PLUS MINUS LEFT RIGHT UP DOWN; directions also push the stick) | input_script.cpp |
+| `NX_INPUT_SCRIPT=@<file>` | the same items, read from what is appended to the file while the game runs, timed from when they are read: drives a run from a shell | input_script.cpp |
+| `NX_FAST_FORWARD=<s>` | as if the fast-forward hotkey were held from that many seconds on: the game clock runs 4x, without a frame limit (Linux) | platform_linux_input.cpp |
 | `NX_INPUT="<frame>:<button>,..."` | older, per presented frame, 8-frame presses | hle_hid.cpp |
 | `NX_TRACE_FS=1` | every file the game opens or looks for; also counts reads of streamed audio (`.bwav`) | hle_fs.cpp |
 | `NX_HEADLESS=1` | no visible window, nothing presented; frames still render and dump (unattended runs) | platform_mac.cpp, nvn_vk.cpp |

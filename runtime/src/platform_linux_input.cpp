@@ -264,7 +264,15 @@ int detect_gamepad_style(SDL_Gamepad* pad) {
 
 }  // namespace
 
-bool fast_forward() { return g_fast_forward.load(std::memory_order_relaxed); }
+// NX_FAST_FORWARD=<seconds> (unattended runs): as if the hotkey were held from that long after the first call on.
+bool fast_forward() {
+    static const char* const env = std::getenv("NX_FAST_FORWARD");
+    if (env) {
+        static const uint64_t from = monotonic_ns() + uint64_t(std::atof(env) * 1e9);
+        if (monotonic_ns() >= from) return true;
+    }
+    return g_fast_forward.load(std::memory_order_relaxed);
+}
 bool paused() { return g_pause_in_background.load(std::memory_order_relaxed) && (!g_window_focused.load(std::memory_order_relaxed) || window_minimized()); }
 
 void rumble_player(unsigned player, float low, float high) {
