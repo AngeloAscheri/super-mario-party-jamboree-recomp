@@ -51,6 +51,8 @@ float render_scale_for(const Texture& texture) {
                               texture.width == texture.height && texture.width >= 1360;
     if (shadow_depth) return float(shadow_scale_multiplier());
     if (!target_width) return 1.0f;  // Original / dynamic
+    static const bool off = std::getenv("NX_NO_TARGET_SCALE") != nullptr;  // bisecting
+    if (off) return 1.0f;
     static float scene_scale = 0.0f;  // the last full-size game target determines scale for its smaller post passes
     if (scene_scale == 0.0f) scene_scale = float(target_width) / 1920.0f;
     const uint64_t ratio_width = uint64_t(texture.width) * 9, ratio_height = uint64_t(texture.height) * 16;
@@ -243,6 +245,10 @@ GpuImage* image_of(uint64_t guest) {
             img->height = std::max(1u, uint32_t(std::lround(img->logical_height * img->render_scale)));
         }
     }
+    static const bool trace = std::getenv("NX_TRACE_TEXTURES") != nullptr;
+    if (trace && img->render_scale != 1.0f)
+        log("nvn/vk: image of %llx (%ux%u, format %#x, flags %x) made %ux%u, scale %.3f", (unsigned long long)guest,
+            t->width, t->height, t->format, t->flags, img->width, img->height, img->render_scale);
     img->levels = std::max(1u, t->levels);
     uint32_t depth = std::max(1u, t->target == 3 && !one_d && t->depth <= 1 ? t->height : t->depth);  // GL-style layers
     bool is3d = t->target == 2, cube = t->target == 8 || t->target == 9;

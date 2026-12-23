@@ -47,11 +47,12 @@ A pass that draws with an EQUAL depth test after a depth prepass needs an exact 
 
 ## Internal resolution
 
-On a television the game draws the scene at 1600x900 or less (dynamic resolution) into 1920x1080 buffers and scales it to
-the window's 1920x1080. It never asks for the display's resolution, which is where Wonder takes the setting from, so
-`games/jamboree/resolution.cpp` hooks the four functions that decide those sizes (`games/jamboree/hooks.txt`, `nx/hook.h`).
-With a resolution chosen the scene is drawn at that size and the dynamic scaling is off; the game's own buffers, depth
-and post-processing follow by themselves. Some targets keep a size of their own (1920x1080, 960x540).
+On a television the game draws the scene at 1600x900 or less (dynamic resolution) and scales it to the window's 1920x1080.
+With a resolution chosen the renderer makes the images of those targets larger (`render_scale_for`, `nvn_image.cpp`), 2.4
+times for 4K; the game itself is told nothing. Its dynamic resolution is turned off through a hook (`nx/hook.h`,
+`games/jamboree/hooks.txt`, `resolution.cpp`). Raising the sizes inside the game was tried: the map of the moving shadows
+was no longer made. `NX_NO_TARGET_SCALE=1` and `NX_NO_HOOKS=1` turn each part off, `NX_TRACE_TEXTURES=1` logs the images
+made larger.
 
 ## Sound
 

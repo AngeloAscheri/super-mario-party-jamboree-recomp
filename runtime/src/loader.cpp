@@ -182,6 +182,8 @@ static std::unordered_map<std::string, HookFn>& hook_registry() {
 HookRegistrar::HookRegistrar(const char* name, HookFn fn) { hook_registry()[name] = fn; }
 
 HookFn find_hook(const char* name) {
+    static const bool off = std::getenv("NX_NO_HOOKS") != nullptr;  // bisecting: the game's functions as they are
+    if (off) return nullptr;
     auto it = hook_registry().find(name);
     return it == hook_registry().end() ? nullptr : it->second;
 }

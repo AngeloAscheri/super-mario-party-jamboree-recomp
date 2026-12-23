@@ -65,6 +65,8 @@ Shaders: `spirv-cross private/jamboree/spirv/<hash>.spv --version 450` shows the
 | `NX_FULLSCREEN=1` | start fullscreen (F11 / Alt+Enter toggle) | platform_win.cpp |
 | `NX_HANDHELD=1` | handheld mode: the game renders for 1280x720 | svc_am.cpp |
 | `NX_ASTC_DECODE=1|linear|srgb|<hex>,...` | ASTC decoded on the CPU even where the GPU has it (all, one half, or the listed NVN formats) (compare with the hardware decoder; DEBUG-2 #69) | nvn_vk.cpp, nvn_upload.cpp |
+| `NX_NO_TARGET_SCALE=1` | the internal resolution setting leaves the render targets at the game's size (bisecting) | nvn_image.cpp |
+| `NX_NO_HOOKS=1` | the functions of `games/<game>/hooks.txt` run as they are (bisecting) | loader.cpp |
 | `NX_NO_PASS_BARRIER=1` | no barrier after render passes, as before DEBUG-2 #71 (bisecting) | nvn_draw.cpp |
 | `NX_STAGING_RING=1` | big texture uploads through the upload ring, as before DEBUG-2 #72 (bisecting) | nvn_upload.cpp |
 | `NX_PIPELINE_CACHE=0` | no on-disk pipeline cache (DEBUG-2 #73) | nvn_pipeline_cache.cpp |

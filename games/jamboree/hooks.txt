@@ -1,6 +1,3 @@
 # Functions of the game that games/jamboree/*.cpp hooks (nx/hook.h): module, offset, name. After a change run
 # tools/recompile.py and build the game code. The offsets are those of version 2.3.0 (v458752).
-main 0x4fa30   renderer_init            # RendererModule(RendererModule*, const RendererDesc&)
-main 0x56044   set_rendering_resolution # RendererModule::SetRenderingResolution3d(PerformanceMode, IntSize, SceneType)
 main 0x560e8   set_dynamic_resolution   # RendererModule: dynamic resolution on or off (bool)
-main 0x5827b4  swap_chain_size          # IntSize (PerformanceMode): the size of the window's textures
