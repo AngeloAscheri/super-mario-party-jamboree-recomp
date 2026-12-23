@@ -384,6 +384,13 @@ void record(uint64_t guest, Cmd cmd, const void* blob, size_t size) {
     cb->recording->cmds.push_back(cmd);
 }
 
+void record_fence(uint64_t guest, uint64_t sync) {
+    auto* cb = get<CommandBuffer>(guest);
+    if (!cb) return;
+    std::lock_guard lk(cb->lock);
+    cb->recording->fences.push_back(sync);
+}
+
 // A handle's list for the traces, without marking it used (which would keep it from being dropped).
 std::shared_ptr<CmdList> peek_list(uint64_t handle) {
     std::lock_guard lk(g_handles_lock);

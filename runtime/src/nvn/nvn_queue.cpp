@@ -164,14 +164,21 @@ void QueueSubmitCommands(CPU& c) {  // (NVNqueue*, int count, const NVNcommandHa
     // NX_DEFERRED_SNAPSHOT=1: read the Deferred arrays here; by default they are read when the submit is replayed.
     static const bool snap = std::getenv("NX_DEFERRED_SNAPSHOT") != nullptr;
     auto deferred = snap ? std::make_shared<const DeferredValues>(deferred_snapshot(lists)) : nullptr;
+    std::vector<uint64_t> fences;
+    for (const auto& l : lists) fences.insert(fences.end(), l->fences.begin(), l->fences.end());
+    uint64_t seq;
     {
         std::lock_guard lk(g_sub_lock);
-        g_sub_called++;
+        seq = ++g_sub_called;
     }
-    worker_run([lists = std::move(lists), deferred] {
+    const uint64_t job = worker_run([lists = std::move(lists), deferred, fences] {
         gpu_submit(lists, deferred);
+        for (uint64_t guest : fences)
+            if (auto* s = get<Sync>(guest)) s->serial = gpu_serial();
         submit_done();
     });
+    for (uint64_t guest : fences)
+        if (auto* s = get<Sync>(guest)) s->signaled = true, s->seq = seq, s->job = job;
 }
 void QueueFlush(CPU&) {}
 void QueueFinish(CPU&) {
@@ -190,6 +197,8 @@ void QueueFenceSync(CPU& c) {
         });
     }
 }
+// (NVNcommandBuffer*, NVNsync*, NVNsyncCondition, int flags): fenced when its list is submitted, by the whole submit.
+void CommandBufferFenceSync(CPU& c) { record_fence(c.x[0], c.x[1]); }
 void QueueWaitSync(CPU& c) { c.x[0] = 1; }  // NVNboolean (NVNqueue*, const NVNsync*): one queue, in order
 
 // ---- windows ----------------------------------------------------------------------------------------------------
@@ -393,6 +402,7 @@ NX_HLE("nvnQueueSubmitCommands", QueueSubmitCommands);
 NX_HLE("nvnQueueFlush", QueueFlush);
 NX_HLE("nvnQueueFinish", QueueFinish);
 NX_HLE("nvnQueueFenceSync", QueueFenceSync);
+NX_HLE("nvnCommandBufferFenceSync", CommandBufferFenceSync);
 NX_HLE("nvnQueueWaitSync", QueueWaitSync);
 NX_HLE("nvnQueuePresentTexture", QueuePresentTexture);
 NX_HLE("nvnWindowInitialize", WindowInitialize);

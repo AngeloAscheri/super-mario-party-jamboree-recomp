@@ -342,6 +342,7 @@ std::shared_ptr<CmdList> submit_command_list(uint64_t handle);  // command_list(
 void submit_lists_reset();  // at each submit's start (draw_begin_submit)
 
 void replay_copy(VkCommandBuffer cb, const Cmd& c, const CmdList& list);  // nvn_copy.cpp: texture copies
+void replay_transfer(VkCommandBuffer cb, const Cmd& c, const CmdList& list);  // ClearTexture, ClearBuffer, CopyBufferToTexture
 void forget_image_views(const GpuImage& img);
 // nvn_debug.cpp: NX_SNAP_DRAWS mid-frame snapshots of colour target 0.
 bool debug_snap_wanted(uint64_t draw);

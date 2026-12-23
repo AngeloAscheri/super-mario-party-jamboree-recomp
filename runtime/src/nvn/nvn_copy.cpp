@@ -8,10 +8,14 @@
 // textures over one storage share an image since #36) are replayed with the image in GENERAL, as Vulkan allows when
 // the regions do not overlap; overlapping ones are dropped (G10). NX_COPY_NO_SAME_IMAGE=1: all dropped, the old way.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <mutex>
 
+#include "nvn_draw_state.h"
 #include "nvn_pipeline.h"
 #include "nvn_vk.h"
 #include "nvn_ultrawide.h"
@@ -48,11 +52,11 @@ bool compressed(VkFormat f) {
 
 // A copy within one image keeps it GENERAL, where transition() records nothing: the writes before it (a pass,
 // another copy) and the reads after it need a barrier of their own.
-void general_barrier(VkCommandBuffer cb, const GpuImage& img) {
+void image_barrier(VkCommandBuffer cb, const GpuImage& img) {
     VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     b.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
     b.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-    b.oldLayout = b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+    b.oldLayout = b.newLayout = img.layout;
     b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     b.image = img.image;
     b.subresourceRange = {img.aspect, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS};
@@ -129,7 +133,7 @@ void replay_copy(VkCommandBuffer cb, const Cmd& c, const CmdList& list) {
     VkImageLayout dly = same ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     transition(cb, *src, sly);
     transition(cb, *dst, dly);
-    if (same) general_barrier(cb, *src);
+    if (same) image_barrier(cb, *src);
     bool mirror = info.flags & (4 | 8 | 16);
     if (src->format == dst->format && sw == dw && sh == dh && !mirror && ss.layerCount == ds.layerCount) {
         VkImageCopy r{};
@@ -158,10 +162,179 @@ void replay_copy(VkCommandBuffer cb, const Cmd& c, const CmdList& list) {
                 (unsigned long long)c.a[1], int(src->format), int(dst->format), sw, sh, dw, dh);
         return;
     }
-    if (same) general_barrier(cb, *dst);
+    if (same) image_barrier(cb, *dst);
     dst->rendered = true;  // GPU-written from now on
 }
 
+namespace {
+
+struct RegionInfo {
+    ViewInfo view;
+    int32_t region[6] = {};     // NVNcopyRegion
+    float color[4] = {};        // ClearTexture
+    int64_t row = 0, image = 0; // CopyBufferToTexture: strides, 0: tight
+};
+
+RegionInfo region_info(CPU& c, uint64_t view, uint64_t region) {
+    RegionInfo info;
+    info.view = read_view(c, view);
+    for (int k = 0; k < 6; k++) info.region[k] = region ? ld<int32_t>(region + 4ull * k) : 0;
+    return info;
+}
+
+// (cmd, const NVNtexture*, const NVNtextureView*, const NVNcopyRegion*, const float* color, int mask)
+void ClearTexture(CPU& c) {
+    RegionInfo info = region_info(c, c.x[2], c.x[3]);
+    for (int k = 0; k < 4; k++) info.color[k] = c.x[4] ? ld<float>(c.x[4] + 4ull * k) : 0;
+    Cmd cmd{Cmd::ClearTexture};
+    cmd.a[0] = c.x[1], cmd.mask = uint32_t(c.x[5]);
+    record(c.x[0], cmd, &info, sizeof info);
+}
+
+// (cmd, NVNbufferAddress, size_t size, uint32_t value)
+void ClearBuffer(CPU& c) {
+    Cmd cmd{Cmd::ClearBuffer};
+    cmd.a[0] = c.x[1], cmd.a[1] = c.x[2], cmd.n = uint32_t(c.x[3]);
+    record(c.x[0], cmd);
+}
+
+// SetCopyRowStride / SetCopyImageStride(cmd, ptrdiff_t): state of the command buffer, used by its buffer copies.
+std::mutex g_stride_lock;
+std::map<uint64_t, std::array<int64_t, 2>> g_strides;
+void set_stride(uint64_t cmdbuf, int which, int64_t v) {
+    std::lock_guard lk(g_stride_lock);
+    if (v) g_strides[cmdbuf][which] = v;
+    else if (auto it = g_strides.find(cmdbuf); it != g_strides.end()) it->second[which] = 0;
+}
+void SetCopyRowStride(CPU& c) { set_stride(c.x[0], 0, int64_t(c.x[1])); }
+void SetCopyImageStride(CPU& c) { set_stride(c.x[0], 1, int64_t(c.x[1])); }
+
+// (cmd, NVNbufferAddress src, const NVNtexture* dst, const NVNtextureView*, const NVNcopyRegion*, int flags)
+void CopyBufferToTexture(CPU& c) {
+    RegionInfo info = region_info(c, c.x[3], c.x[4]);
+    {
+        std::lock_guard lk(g_stride_lock);
+        if (auto it = g_strides.find(c.x[0]); it != g_strides.end()) info.row = it->second[0], info.image = it->second[1];
+    }
+    Cmd cmd{Cmd::CopyBufferToTexture};
+    cmd.a[0] = c.x[1], cmd.a[1] = c.x[2], cmd.n = uint32_t(c.x[5]);
+    record(c.x[0], cmd, &info, sizeof info);
+}
+
+bool read_info(const Cmd& c, const CmdList& list, RegionInfo& info) {
+    if (c.blob >= list.blobs.size() || list.blobs[c.blob].size() != sizeof info) return false;
+    std::memcpy(&info, list.blobs[c.blob].data(), sizeof info);
+    return true;
+}
+
+// Guest bytes of [gpu, gpu + size), cut at the end of their pool.
+uint8_t* guest_range(uint64_t gpu, uint64_t& size) {
+    PoolSlice slice;
+    uint8_t* p = const_cast<uint8_t*>(replay::guest_bytes_pool(gpu, &slice));
+    uint64_t off = 0;
+    MemoryPool* pool = pool_at_gpu(gpu, &off);
+    if (!p || !pool || off >= pool->size) return nullptr;
+    size = std::min(size, pool->size - off);
+    if (slice.size) size = std::min(size, slice.base + slice.size - reinterpret_cast<uint64_t>(p));  // a virtual pool's
+    return p;
+}
+
+void replay_clear_texture(VkCommandBuffer cb, const Cmd& c, const CmdList& list) {
+    RegionInfo info;
+    if (!read_info(c, list, info) || !(c.mask & 0xF)) return;
+    GpuImage* img = ensure_contents(cb, c.a[0]);
+    if (!img) return;
+    const bool is3d = img->view_type == VK_IMAGE_VIEW_TYPE_3D;
+    const uint32_t level = std::min(info.view.base_level, img->levels - 1);
+    const int32_t* r = info.region;
+    const uint32_t w = std::max(1u, (img->logical_width ? img->logical_width : img->width) >> level);
+    const uint32_t h = std::max(1u, (img->logical_height ? img->logical_height : img->height) >> level);
+    const bool whole = r[0] <= 0 && r[1] <= 0 && uint32_t(r[3]) >= w && uint32_t(r[4]) >= h &&
+                       (!is3d || (r[2] <= 0 && uint32_t(r[5]) >= std::max(1u, img->depth >> level)));
+    static int logged = 0;
+    if (logged < 8)
+        logged++, log("nvn: ClearTexture %llx (%ux%u format %#x) level %u: %dx%dx%d at %d,%d,%d mask %x colour %g %g %g %g",
+                      (unsigned long long)c.a[0], img->width, img->height, img->nvn_format, level, r[3], r[4], r[5], r[0],
+                      r[1], r[2], c.mask, info.color[0], info.color[1], info.color[2], info.color[3]);
+    if (!whole || (c.mask & 0xF) != 0xF || img->aspect != VK_IMAGE_ASPECT_COLOR_BIT || compressed(img->format)) {
+        static int skipped = 0;
+        if (skipped++ < 5) log("nvn: ClearTexture of a part of a texture, of some channels or of depth: not replayed");
+        return;
+    }
+    VkImageSubresourceRange range{img->aspect, level, 1, 0, 1};
+    if (!is3d) {
+        range.baseArrayLayer = std::min(uint32_t(std::max(r[2], 0)) + info.view.min_layer, img->layers - 1);
+        range.layerCount = std::clamp(uint32_t(std::max(r[5], 1)), 1u, img->layers - range.baseArrayLayer);
+    }
+    VkClearColorValue v{};
+    std::memcpy(v.float32, info.color, sizeof info.color);
+    if (img->alpha_from_r) v = {{1.0f, 1.0f, 1.0f, info.color[0]}};
+    transition(cb, *img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    image_barrier(cb, *img);  // transition() records nothing when the layout stays: an upload just before, GENERAL
+    p_vkCmdClearColorImage(cb, img->image, img->layout, &v, 1, &range);
+    image_barrier(cb, *img);
+    img->rendered = true;
+}
+
+// Like UpdateUniformBuffer: the guest bytes, and the submit's GPU copy of them when a shader wrote it.
+void replay_clear_buffer(VkCommandBuffer cb, const Cmd& c) {
+    uint64_t size = c.a[1] & ~3ull;
+    uint8_t* p = size ? guest_range(c.a[0], size) : nullptr;
+    if (!p) return;
+    uint32_t* words = reinterpret_cast<uint32_t*>(p);
+    std::fill(words, words + size / 4, c.n);
+    replay::dedup_invalidate(p, size);
+    replay::written_cpu_write(cb, p, size);
+}
+
+void replay_copy_buffer_to_texture(VkCommandBuffer cb, const Cmd& c, const CmdList& list) {
+    RegionInfo info;
+    auto* t = get<Texture>(c.a[1]);
+    if (!t || !read_info(c, list, info)) return;
+    const int32_t* r = info.region;
+    Texture::TexelWrite w;
+    w.level = info.view.base_level;
+    w.x = uint32_t(r[0]), w.y = uint32_t(r[1]), w.z = uint32_t(r[2]) + info.view.min_layer;
+    w.w = uint32_t(r[3]), w.h = uint32_t(r[4]), w.d = uint32_t(std::max(1, r[5]));
+    uint32_t bw = 1, bh = 1, bytes = 4;
+    format_block(t->format, bw, bh, bytes);
+    const uint64_t row = uint64_t((w.w + bw - 1) / bw) * bytes, rows = (w.h + bh - 1) / bh;
+    const uint64_t stride = info.row > 0 ? uint64_t(info.row) : row;
+    const uint64_t slice = info.image > 0 ? uint64_t(info.image) : stride * rows;
+    if (!row || !rows || row * rows * w.d > (256ull << 20)) return;
+    const uint64_t need = slice * (w.d - 1) + stride * (rows - 1) + row;
+    uint64_t have = need;
+    const uint8_t* p = guest_range(c.a[0], have);
+    static int logged = 0;
+    if (logged < 8)
+        logged++, log("nvn: CopyBufferToTexture into %llx (%ux%u format %#x) level %u: %ux%ux%u at %u,%u,%u flags %x%s",
+                      (unsigned long long)c.a[1], t->width, t->height, t->format, w.level, w.w, w.h, w.d, w.x, w.y, w.z, c.n,
+                      p && replay::written_overlaps(p, have) ? " (a shader wrote the source: guest bytes used)" : "");
+    if (!p || have < need) return;
+    w.data.resize(row * rows * w.d);
+    for (uint32_t z = 0; z < w.d; z++)
+        for (uint64_t y = 0; y < rows; y++) std::memcpy(w.data.data() + (z * rows + y) * row, p + z * slice + y * stride, row);
+    {
+        std::lock_guard lk(objects_lock());
+        t->writes.push_back(std::move(w));
+        t->has_writes.store(true, std::memory_order_release);
+    }
+    ensure_contents(cb, c.a[1]);  // now, in command order
+}
+
+}  // namespace
+
+void replay_transfer(VkCommandBuffer cb, const Cmd& c, const CmdList& list) {
+    if (c.op == Cmd::ClearTexture) replay_clear_texture(cb, c, list);
+    if (c.op == Cmd::ClearBuffer) replay_clear_buffer(cb, c);
+    if (c.op == Cmd::CopyBufferToTexture) replay_copy_buffer_to_texture(cb, c, list);
+}
+
 NX_HLE("nvnCommandBufferCopyTextureToTexture", CopyTextureToTexture);
+NX_HLE("nvnCommandBufferClearTexture", ClearTexture);
+NX_HLE("nvnCommandBufferClearBuffer", ClearBuffer);
+NX_HLE("nvnCommandBufferCopyBufferToTexture", CopyBufferToTexture);
+NX_HLE("nvnCommandBufferSetCopyRowStride", SetCopyRowStride);
+NX_HLE("nvnCommandBufferSetCopyImageStride", SetCopyImageStride);
 
 }  // namespace nx::nvn

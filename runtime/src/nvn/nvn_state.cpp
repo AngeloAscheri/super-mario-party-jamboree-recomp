@@ -351,6 +351,7 @@ NX_HLE("nvnCommandBufferDrawElementsIndirect", DrawElementsIndirect);
 NX_HLE("nvnCommandBufferDrawElementsBaseVertex", DrawElementsBaseVertex);
 NX_HLE("nvnCommandBufferDrawElementsInstanced", DrawElementsInstanced);
 NX_HLE("nvnCommandBufferBarrier", ignore);
+NX_HLE("nvnCommandBufferDiscardDepthStencil", ignore);  // a hint: the contents may be dropped
 NX_HLE("nvnCommandBufferReportCounter", ReportCounter);
 NX_HLE("nvnDeviceGetTimestampInNanoseconds", GetTimestampInNanoseconds);
 NX_HLE("nvnDeviceGetCurrentTimestampInNanoseconds", GetCurrentTimestampInNanoseconds);  // every replayed command is serialized for now

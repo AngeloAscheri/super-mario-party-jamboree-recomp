@@ -85,6 +85,9 @@ void replay_list(VkCommandBuffer cb, Targets& st, const CmdList& list, int depth
                 replay_copy(cb, c, list);
                 if (gpu_profile_on()) gpu_profile_mark(cb, "outside passes (clears, uploads, copies)");
                 break;
+            case Cmd::ClearTexture:
+            case Cmd::CopyBufferToTexture: draw_end_rendering(cb, 5); [[fallthrough]];
+            case Cmd::ClearBuffer: replay_transfer(cb, c, list); break;  // ends the pass itself if it has to
             default:
                 draw_command(cb, c, list, st);
                 // NX_PIPELINED: after the submit's last dispatch the rest goes into a second command buffer.

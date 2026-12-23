@@ -323,6 +323,7 @@ struct Cmd {
         SetStencilRef, SetStencilMask, SetStencilValueMask, SetPolygonOffsetClamp, SetDepthBounds, SetDepthClamp,
         BindDeferred,  // mask: 0 textures, 1 images, 2 uniform buffers, 3 storage buffers; a[0] the guest array
         BindMultisampleState,  // n: alpha to coverage enabled (nvn_state.cpp)
+        ClearTexture, ClearBuffer, CopyBufferToTexture,  // nvn_copy.cpp
     } op;
     uint32_t n = 0, mask = 0;
     uint64_t a[9] = {};  // textures (render targets: colors then depth), handles, GPU addresses, sizes, ...
@@ -336,6 +337,7 @@ struct CmdList {
     std::vector<std::vector<uint8_t>> blobs;
     uint64_t handle = 0;     // its NVNcommandHandle
     uint64_t epoch = 0;      // the texture epoch when its recording ended (nvn_incarnation.cpp): what its draws name
+    std::vector<uint64_t> fences;  // the NVNsyncs it fences (nvnCommandBufferFenceSync, nvn_queue.cpp)
     uint32_t skinned = 0;    // NX_TRACE_SKINLISTS: binds of skinned programs (a vertex input at location 6) in it
     // count_dispatches' scan of cmds (nvn_frames.cpp, replay thread only): its own DispatchCompute commands and the
     // handles it calls, valid while cmds has scanned_size entries.
@@ -388,6 +390,7 @@ void command_memory_released(uint64_t gpu, uint64_t size);  // a pool finalized:
 void static_buf_invalidate(uint64_t host_addr, uint64_t size);  // persistent static VB/IB cache invalidation (nvn_dedup.cpp)
 // Appends to the command buffer (guest NVNcommandBuffer*) being recorded; `blob` is copied into the list.
 void record(uint64_t cmdbuf, Cmd cmd, const void* blob = nullptr, size_t size = 0);
+void record_fence(uint64_t cmdbuf, uint64_t sync);  // into the list's fences
 
 // ---- the GPU (nvn_vk.cpp) -------------------------------------------------------------------------------------
 

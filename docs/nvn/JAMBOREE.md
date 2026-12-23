@@ -51,5 +51,6 @@ A pass that draws with an EQUAL depth test after a depth prepass needs an exact 
 - One shader takes a handle from anywhere (the whole texture pool as an array); it gets a dummy texture.
 - Two shaders take a handle that is not in a uniform block, and two have an indirect branch whose targets the translator
   did not find, so they may compute something else. The five are listed in `tests/shader_cache_test.cpp`.
-- NVN calls seen and not implemented: `ClearBuffer`, `CopyBufferToTexture`, `DiscardDepthStencil`, `FenceSync`,
-  `SetConservativeRasterEnable`.
+- NVN calls seen and not implemented: `SetConservativeRasterEnable` (only ever called with 0 so far).
+- `ClearTexture` of a part of a texture, of some channels or of a depth texture is logged and skipped; the game has only
+  cleared whole colour targets.
