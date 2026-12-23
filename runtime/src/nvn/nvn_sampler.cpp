@@ -101,6 +101,8 @@ VkSampler sampler_for(const SamplerInfo& s, bool shadow, bool game_anisotropy) {
     ci.maxAnisotropy = std::min(aniso, 16.0f);
     ci.compareEnable = shadow;
     ci.compareOp = shadow ? vk_compare(s.compare_func) : VK_COMPARE_OP_ALWAYS;
+    static const bool all_shadow = std::getenv("NX_SHADOW_TEST") && !std::strcmp(std::getenv("NX_SHADOW_TEST"), "all");
+    if (shadow && all_shadow) ci.compareOp = VK_COMPARE_OP_NEVER;  // everything that reads a shadow map is in shadow
     bool white = s.border[3] > 0.5f && s.border[0] > 0.5f;
     ci.borderColor = white ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE
                      : s.border[3] > 0.5f ? VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK

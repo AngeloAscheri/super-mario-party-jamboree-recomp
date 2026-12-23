@@ -459,9 +459,11 @@ void gpu_profile_log(uint64_t frames) {
     double total = 0;
     for (auto& e : v) total += e.first;
     log("gpu profile: %8.2f ms/frame in all, %zu labels", total / double(frames), v.size());
-    for (size_t k = 0; k < v.size() && k < 10; k++)
+    for (size_t k = 0; k < v.size(); k++) {
+        if (k >= 10 && v[k].second.compare(0, 5, "depth") != 0) continue;  // the top 10, and every depth-only pass
         log("gpu profile: %8.2f ms/frame  %s (%llu passes)", v[k].first / double(frames), v[k].second.c_str(),
             (unsigned long long)g_totals[v[k].second].second);
+    }
     g_totals.clear();
 }
 
@@ -476,6 +478,8 @@ struct Snap {
     uint32_t w = 0, h = 0;
     uint64_t draw = 0;
     uint32_t raw_format = 0;  // NX_SNAP_RAW: the texels as stored (4-byte formats), written as .raw
+    int depth_layer = -1;     // debug_snapshot_depth: 32-bit floats of this layer, written as .pgm
+    uint64_t frame = 0;
 };
 std::vector<Snap> g_snaps;
 
@@ -555,12 +559,75 @@ void debug_snapshot(VkCommandBuffer cb, GpuImage& img, uint64_t draw) {
     g_snaps.push_back(snap);
 }
 
+// NX_SNAP_DEPTH=<width>[:<every n frames, 120>]: each depth-only pass on a depth map of that width (shadow maps) is
+// copied when it ends, to frames/<frame>_depth<layer>_<draw>.pgm, stretched between its nearest and farthest depth
+// (logged). At the end of the frame it is too late: the game's transient targets are other textures by then.
+bool debug_snap_depth_wanted(uint32_t width, uint64_t frame) {
+    static uint64_t every = 120;
+    static const uint32_t wanted = [] {
+        const char* e = std::getenv("NX_SNAP_DEPTH");
+        if (const char* colon = e ? std::strchr(e, ':') : nullptr)
+            every = std::max<uint64_t>(1, std::strtoull(colon + 1, nullptr, 10));
+        return e ? uint32_t(std::strtoul(e, nullptr, 10)) : 0u;
+    }();
+    return wanted && width == wanted && frame % every == 0;
+}
+
+void debug_snapshot_depth(VkCommandBuffer cb, GpuImage& img, uint32_t layer, uint64_t frame, uint64_t draw) {
+    if (!img.image || (img.format != VK_FORMAT_D32_SFLOAT && img.format != VK_FORMAT_D32_SFLOAT_S8_UINT)) return;
+    Snap snap;
+    snap.w = img.width, snap.h = img.height, snap.draw = draw, snap.frame = frame;
+    snap.depth_layer = int(std::min(layer, img.layers - 1));
+    if (!make_scratch(snap.s, snap.w, snap.h)) {
+        snap.s.destroy(vk_device());
+        return;
+    }
+    const VkImageLayout back = img.layout;
+    transition(cb, img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    VkBufferImageCopy r{};
+    r.imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, uint32_t(snap.depth_layer), 1};
+    r.imageExtent = {snap.w, snap.h, 1};
+    p_vkCmdCopyImageToBuffer(cb, img.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, snap.s.buffer, 1, &r);
+    transition(cb, img, back);
+    g_snaps.push_back(snap);
+}
+
+namespace {
+
+void write_depth(const Snap& snap, const float* z) {
+    const size_t n = size_t(snap.w) * snap.h;
+    const auto [lo, hi] = std::minmax_element(z, z + n);
+    const float base = *lo, range = *hi > *lo ? *hi - *lo : 1.0f;
+    log("nvn: depth %ux%u layer %d frame %llu draw %llu: %g..%g, %zu texels below 1", snap.w, snap.h, snap.depth_layer,
+        (unsigned long long)snap.frame, (unsigned long long)snap.draw, *lo, *hi,
+        size_t(std::count_if(z, z + n, [](float v) { return v < 1.0f; })));
+    char name[80];
+    std::snprintf(name, sizeof name, "/%05llu_depth%d_%llu.pgm", (unsigned long long)snap.frame, snap.depth_layer,
+                  (unsigned long long)snap.draw);
+    const std::string dir = plat::data_root() + "/frames";
+    plat::make_dirs(dir);
+    if (FILE* f = plat::fopen_utf8(dir + name, "wb")) {
+        std::vector<uint8_t> px(n);
+        for (size_t k = 0; k < n; k++) px[k] = uint8_t((z[k] - base) / range * 255.0f);
+        std::fprintf(f, "P5\n%u %u\n255\n", snap.w, snap.h);
+        std::fwrite(px.data(), 1, n, f);
+        std::fclose(f);
+    }
+}
+
+}  // namespace
+
 bool debug_snapshots_pending() { return !g_snaps.empty(); }
 
 void debug_snapshots_write() {  // after the submit's fence
     for (Snap& snap : g_snaps) {
         void* p = nullptr;
-        if (snap.raw_format && p_vkMapMemory(vk_device(), snap.s.buffer_memory, 0, VK_WHOLE_SIZE, 0, &p) == VK_SUCCESS) {
+        if (snap.depth_layer >= 0) {
+            if (p_vkMapMemory(vk_device(), snap.s.buffer_memory, 0, VK_WHOLE_SIZE, 0, &p) == VK_SUCCESS) {
+                write_depth(snap, static_cast<const float*>(p));
+                p_vkUnmapMemory(vk_device(), snap.s.buffer_memory);
+            }
+        } else if (snap.raw_format && p_vkMapMemory(vk_device(), snap.s.buffer_memory, 0, VK_WHOLE_SIZE, 0, &p) == VK_SUCCESS) {
             char name[64];
             std::snprintf(name, sizeof name, "/frames/00000_%llx.raw", (unsigned long long)snap.draw);
             if (FILE* f = plat::fopen_utf8(plat::data_root() + name, "wb")) {

@@ -1,5 +1,6 @@
 // NVN device (docs/NVN.md, phases N2-N3). Values come from what the game checks and from the SDK's own NVN driver
 // (recompiled in sdk; NX_NVN_REAL=1 records where each of its procs lives, see nvn_trace.cpp).
+#include <atomic>
 #include <map>
 
 #include <nx/runtime.h>
@@ -129,8 +130,22 @@ void nvnDeviceGetInteger(CPU& c) {
     if (c.x[2]) st<int32_t>(c.x[2], it == kDeviceInfo.end() ? 0 : it->second);
 }
 
+std::atomic<bool> g_near_is_zero{false};
+
+// nvnDeviceSetDepthMode(NVNdevice*, NVNdepthMode): 0 (the default, Wonder) puts the near plane at clip z -w, 1 (Jamboree)
+// at 0. The game calls it right after nvnDeviceInitialize, before there is any pipeline.
+void nvnDeviceSetDepthMode(CPU& c) {
+    g_near_is_zero.store(uint32_t(c.x[1]) == 1, std::memory_order_relaxed);
+    log("nvn: depth mode %u: clip-space z from %s", uint32_t(c.x[1]), uint32_t(c.x[1]) == 1 ? "0" : "-w");
+}
+
 }  // namespace
 
+namespace nvn {
+bool depth_near_is_zero() { return g_near_is_zero.load(std::memory_order_relaxed); }
+}  // namespace nvn
+
 NX_HLE("nvnDeviceGetInteger", nvnDeviceGetInteger);
+NX_HLE("nvnDeviceSetDepthMode", nvnDeviceSetDepthMode);
 
 }  // namespace nx

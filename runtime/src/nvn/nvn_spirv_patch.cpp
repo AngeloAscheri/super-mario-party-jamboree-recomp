@@ -535,8 +535,26 @@ bool base_instance_loads(const std::vector<uint32_t>& in, const ShaderInfo* s, s
     return changed;
 }
 
+// NX_SHADOW_TEST=silhouettes: every shadow comparison is made at the farthest depth, so whatever is in a shadow map
+// darkens what it projects onto, in front of it or not: shows whether a map lands where it should.
+static void shadow_test(std::vector<uint32_t>& code) {
+    static const bool on = std::getenv("NX_SHADOW_TEST") && std::string(std::getenv("NX_SHADOW_TEST")) == "silhouettes";
+    if (!on) return;
+    constexpr uint32_t kTypeFloat = 22, kConstant = 43, kDrefFirst = 89, kDrefLast = 90;
+    uint32_t float_type = 0, one = 0;
+    for (size_t i = 5; i < code.size();) {
+        const uint32_t op = code[i] & 0xFFFF, words = code[i] >> 16;
+        if (!words || i + words > code.size()) return;
+        if (op == kTypeFloat && code[i + 2] == 32) float_type = code[i + 1];
+        if (op == kConstant && words == 4 && code[i + 1] == float_type && code[i + 3] == 0x3F800000) one = code[i + 2];
+        if (one && op >= kDrefFirst && op <= kDrefLast) code[i + 5] = one;
+        i += words;
+    }
+}
+
 std::vector<uint32_t> patched_spirv(const ShaderInfo* s, const uint8_t* kinds, uint32_t unwritten, bool* int_inputs) {
     std::vector<uint32_t> code = s->spirv, next;  // each pass reads `code` and leaves its result in `next`
+    shadow_test(code);
     bool is_int = kinds && patch_int_inputs(code, kinds, next);
     if (is_int) code.swap(next);
     if (int_inputs) *int_inputs = is_int;

@@ -601,8 +601,12 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         if (gpu_profile_on()) {
             GpuImage* img = t.color_count && t.colors[0] ? image_of(t.colors[0]) : nullptr;
             char label[128];
-            std::snprintf(label, sizeof label, "%ux%u L%u fs %s", img ? img->width : 0, img ? img->height : 0,
-                          t.views.level[0], fs ? fs->hash.c_str() : "-");
+            if (GpuImage* depth = !img && t.depth ? image_of(t.depth) : nullptr)  // shadow maps
+                std::snprintf(label, sizeof label, "depth %ux%u layer %u fs %s", depth->width, depth->height,
+                              t.views.layer[8], fs ? fs->hash.c_str() : "-");
+            else
+                std::snprintf(label, sizeof label, "%ux%u L%u fs %s", img ? img->width : 0, img ? img->height : 0,
+                              t.views.level[0], fs ? fs->hash.c_str() : "-");
             gpu_profile_mark(cb, label);
         }
         begin_rendering(cb, tt);
@@ -969,6 +973,9 @@ void pass_end_only(VkCommandBuffer cb, int reason) {
             g_pass_images[k]->rendered_at = g_pass_serial;
             g_pass_images[k]->rendered_frame = g_frame.load(std::memory_order_relaxed) + 1;
         }
+    if (GpuImage* depth = g_pass.depth && !g_pass.color_count ? g_pass_images[8] : nullptr)
+        if (const uint64_t frame = g_frame.load(std::memory_order_relaxed); debug_snap_depth_wanted(depth->width, frame))
+            debug_snapshot_depth(cb, *depth, g_pass.views.layer[8], frame, g_stats.done);
     gpu_profile_mark(cb, "outside passes (clears, uploads, copies)");
 }
 void draw_end_rendering(VkCommandBuffer cb, int reason) {  // and the pending clears (nvn_clears.cpp)

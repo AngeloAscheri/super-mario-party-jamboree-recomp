@@ -54,6 +54,13 @@ times for 4K; the game itself is told nothing. Its dynamic resolution is turned 
 was no longer made. `NX_NO_TARGET_SCALE=1` and `NX_NO_HOOKS=1` turn each part off, `NX_TRACE_TEXTURES=1` logs the images
 made larger.
 
+## Depth mode
+
+The game calls `nvnDeviceSetDepthMode(1)`: clip-space z from 0 to w, as in Vulkan. Wonder leaves the default, -w to w,
+which the runtime assumed for every game (`VK_EXT_depth_clip_control`). Stored depth came out as (z + 1) / 2: no moving
+object cast a shadow (the map was right, the comparison never failed) and the depth of field blurred what it should focus
+on. The mode is now the one the game sets (`nvn_device.cpp`, `depth_near_is_zero`).
+
 ## Sound
 
 The game uses the SDK's `AudioRenderer`, rendered in process (`hle_audio.cpp`), as Wonder does. Its execution mode is at

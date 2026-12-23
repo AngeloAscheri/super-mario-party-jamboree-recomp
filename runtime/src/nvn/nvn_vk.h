@@ -354,6 +354,8 @@ void zero_draws_end(VkCommandBuffer cb);
 void zero_draws_collect();
 void zero_draws_log();
 void frame_sig_flush(uint64_t presents);  // NX_FRAME_SIG=1: the frame's draw signature, logged (nvn_draw_trace.cpp)
+bool debug_snap_depth_wanted(uint32_t width, uint64_t frame);  // NX_SNAP_DEPTH
+void debug_snapshot_depth(VkCommandBuffer cb, GpuImage& img, uint32_t layer, uint64_t frame, uint64_t draw);
 void debug_snapshot(VkCommandBuffer cb, GpuImage& img, uint64_t draw);
 void debug_snapshots_write();  // nvn_pipeline.cpp: before an image is freed
 

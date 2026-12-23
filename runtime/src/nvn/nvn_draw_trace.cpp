@@ -120,10 +120,11 @@ void trace_pass(const char* what, const Targets& t, uint32_t a, uint32_t b) {
     static int n = 0;
     if (!env || g_stats.done < from || n++ >= 4000) return;
     Texture* c0 = t.color_count && t.colors[0] ? get<Texture>(t.colors[0]) : nullptr;
-    log("pass: %s %x %x after draw %llu: %u colours, 0 = %llx (%ux%u f%x L%u l%u view f%x) depth %llx", what, a, b,
+    Texture* depth = t.depth ? get<Texture>(t.depth) : nullptr;
+    log("pass: %s %x %x after draw %llu: %u colours, 0 = %llx (%ux%u f%x L%u l%u view f%x) depth %llx (width %u layer %u)", what, a, b,
         (unsigned long long)g_stats.done, t.color_count, (unsigned long long)t.colors[0], c0 ? c0->width : 0,
         c0 ? c0->height : 0, c0 ? c0->format : 0, t.views.level[0], t.views.layer[0], t.views.format[0],
-        (unsigned long long)t.depth);
+        (unsigned long long)t.depth, depth ? depth->width : 0, t.views.layer[8]);
 }
 
 // NX_SNAP_FOLLOW=<fs hash>@<first draw>: from the first draw with that fragment shader, the next 48 draws into its
@@ -492,7 +493,14 @@ void trace_draw(const Targets& t, uint32_t mode, bool indexed, const Cmd& c, con
     static const uint64_t trace_from = trace_env ? std::strtoull(trace_env, nullptr, 10) : 0;
     // NX_TRACE_TARGET=<hex NVNtexture*>: only draws into that color target.
     static const char* target_env = std::getenv("NX_TRACE_TARGET");
-    static const uint64_t trace_target = target_env ? std::strtoull(target_env, nullptr, 16) : 0;
+    // NX_TRACE_TARGET=depth<width>: depth-only draws into a depth map of that width (shadow maps).
+    static const uint32_t trace_depth = target_env && !std::strncmp(target_env, "depth", 5)
+                                            ? uint32_t(std::strtoul(target_env + 5, nullptr, 10)) : 0;
+    static const uint64_t trace_target = target_env && !trace_depth ? std::strtoull(target_env, nullptr, 16) : 0;
+    auto into_traced_depth = [&] {
+        const GpuImage* depth = t.depth && !(t.color_count && t.colors[0]) ? image_of(t.depth) : nullptr;
+        return depth && depth->width == trace_depth;
+    };
     static uint64_t traced = 0;
     // NX_TRACE_FS_HASH=<hash>[,<hash>...]: only draws with those fragment shaders.
     static const char* fs_env = std::getenv("NX_TRACE_FS_HASH");
@@ -507,7 +515,7 @@ void trace_draw(const Targets& t, uint32_t mode, bool indexed, const Cmd& c, con
                 (unsigned long long)g_stats.done, (unsigned long long)g_frame.load());
         }
     }
-    if (trace_env && triggered && g_stats.done >= trace_from && traced < trace_count && (!trace_target || t.colors[0] == trace_target) &&
+    if (trace_env && triggered && g_stats.done >= trace_from && traced < trace_count && (!trace_target || t.colors[0] == trace_target) && (!trace_depth || into_traced_depth()) &&
         (!fs_env || (fs && std::strstr(fs_env, fs->hash.c_str())))) {  // one hash or a comma list
         traced++;
         if (std::getenv("NX_TRACE_GEOMETRY") && indexed && c.a[0] && c.i[0] > 0 && c.i[0] < 1000000) {
@@ -644,6 +652,24 @@ void trace_draw(const Targets& t, uint32_t mode, bool indexed, const Cmd& c, con
                 for (uint64_t k = 0; k < std::min<uint64_t>(u.size / 16, 8); k++)
                     log("  fs c3[%llu] @%llx: %g %g %g %g", (unsigned long long)k, (unsigned long long)u.address,
                         f[4 * k], f[4 * k + 1], f[4 * k + 2], f[4 * k + 3]);
+        // NX_TRACE_FS_BLOCKS=1: every uniform block of the fragment stage (128 rows of each) and its constant data.
+        if (fs && std::getenv("NX_TRACE_FS_BLOCKS")) {
+            for (int blk = 0; blk < int(std::size(g_state.uniforms[1])); blk++)
+                if (const Range& u = g_state.uniforms[1][blk]; u.address)
+                    if (auto* f = reinterpret_cast<const float*>(guest_bytes(u.address)))
+                        for (uint64_t k = 0; k < std::min<uint64_t>(u.size / 16, 128); k++)
+                            log("  fs block c%d[%llu]: %g %g %g %g", blk + 3, (unsigned long long)k, f[4 * k], f[4 * k + 1],
+                                f[4 * k + 2], f[4 * k + 3]);
+            std::string words;
+            for (size_t i = 0; i + 4 <= std::min<size_t>(fs->constants.size(), 128); i += 4) {
+                uint32_t v;
+                std::memcpy(&v, fs->constants.data() + i, 4);
+                char t[16];
+                std::snprintf(t, sizeof t, " %x", v);
+                words += t;
+            }
+            log("  fs constant words:%s", words.c_str());
+        }
         if (const Range& r = g_state.storage[0][0]; r.address && std::getenv("NX_TRACE_GLYPHS"))
             if (auto* g = guest_bytes(r.address))
                 for (uint64_t k = 0; k < std::min<uint64_t>(r.size / 64, 3); k++) {
@@ -699,9 +725,9 @@ void trace_draw(const Targets& t, uint32_t mode, bool indexed, const Cmd& c, con
             g_state.viewport[1], g_state.viewport[2], g_state.viewport[3], g_state.has_viewport, g_state.scissor[0],
             g_state.scissor[1], g_state.scissor[2], g_state.scissor[3], g_state.has_scissor, g_state.polygon.cull,
             g_state.polygon.front, g_state.depth_near, g_state.depth_far, g_state.depth.depth_test);
-        log("draw %llu: vs %s fs %s mode %u %s count %d x%d targets %u:%llx depth %llx%s", (unsigned long long)g_stats.done,
+        log("draw %llu: vs %s fs %s mode %u %s count %d x%d targets %u:%llx depth %llx layer %u%s", (unsigned long long)g_stats.done,
             vs->hash.c_str(), fs ? fs->hash.c_str() : "-", mode, indexed ? "indexed" : "arrays",
-            indexed ? c.i[0] : c.i[1], c.i[3], t.color_count, (unsigned long long)t.colors[0], (unsigned long long)t.depth, tex.c_str());
+            indexed ? c.i[0] : c.i[1], c.i[3], t.color_count, (unsigned long long)t.colors[0], (unsigned long long)t.depth, t.views.layer[8], tex.c_str());
     }}
 
 // NX_TRACE_SKIN=1: the first 3 draws of every vertex shader with an integer vertex input (skinned models: bone

@@ -121,7 +121,7 @@ bool depth_remap() {
         const char* e = std::getenv("NX_CLIP_Z_PATCH");
         return e && e[0] == '1';
     }();
-    return on;
+    return on && !depth_near_is_zero();
 }
 
 void clip_z_module(const ShaderInfo* s, std::vector<uint32_t>& code) {
