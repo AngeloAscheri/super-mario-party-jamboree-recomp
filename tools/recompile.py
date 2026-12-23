@@ -18,6 +18,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXED = {"main": 0x4000000000, "sdk": 0x4010000000, "subsdk0": 0x4018000000}  # each fits before the next
+HOOKS = os.path.join(ROOT, "games", "jamboree", "hooks.txt")
 NRO_BASE, NRO_SLOT = 0x4040000000, 0x1000000  # 16 MiB each (runtime/include/nx/runtime.h kModuleSlot)
 
 
@@ -62,7 +63,7 @@ def main():
         name, path, base = mod
         jobs = {"main": 8, "sdk": 4, "subsdk0": 2}.get(name, 1)
         return name, subprocess.run([sys.executable, "-m", "recomp", path, os.path.join(args.out, name), "--name", name,
-                                     "--base", hex(base), "--jobs", str(jobs)], cwd=ROOT, capture_output=True, text=True)
+                                     "--base", hex(base), "--jobs", str(jobs), "--hooks", HOOKS], cwd=ROOT, capture_output=True, text=True)
 
     # main's workers count too, so fewer modules than jobs run at once.
     with concurrent.futures.ThreadPoolExecutor(max(1, args.jobs - 7)) as pool:

@@ -174,6 +174,18 @@ void fatal(const char* fmt, ...) {
 
 HleRegistrar::HleRegistrar(const char* name, HleFn fn) { registry()[name] = fn; }
 
+static std::unordered_map<std::string, HookFn>& hook_registry() {
+    static std::unordered_map<std::string, HookFn> r;
+    return r;
+}
+
+HookRegistrar::HookRegistrar(const char* name, HookFn fn) { hook_registry()[name] = fn; }
+
+HookFn find_hook(const char* name) {
+    auto it = hook_registry().find(name);
+    return it == hook_registry().end() ? nullptr : it->second;
+}
+
 HleFn hle_lookup(const char* name) {
     auto it = registry().find(name);
     return it == registry().end() ? nullptr : it->second;

@@ -129,7 +129,8 @@ class Setup:
             "shaders": digest(sorted(glob.glob(os.path.join(MAXWELL, "*.py"))) + [os.path.join(TOOLS, "bea.py")], game),
             "font": digest([os.path.join(TOOLS, "fonts", "make_button_font.py")], system_font() or ""),
             "ffmpeg": digest([os.path.join(TOOLS, "build_ffmpeg.sh")]),
-            "code": digest(recomp + [os.path.join(TOOLS, "recompile.py")], game),
+            "code": digest(recomp + [os.path.join(TOOLS, "recompile.py"),
+                                      os.path.join(ROOT, "games", "jamboree", "hooks.txt")], game),
         }
 
     def outputs(self, step):

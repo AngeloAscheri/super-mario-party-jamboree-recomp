@@ -6,8 +6,8 @@
 // swgame library, built on the player's PC): an update replaces the program, and the game code is only built again
 // when the code generator changed.
 //
-// The boundary is small. The generated code calls four runtime functions (nx::call, svc, mrs, unimpl; msr and
-// trace_sp when generated with them): the library defines them as jumps through the table the program hands over in
+// The boundary is small. The generated code calls four runtime functions (nx::call, svc, mrs, unimpl; msr, trace_sp
+// and find_hook when generated with them): the library defines them as jumps through the table the program hands over in
 // nx_gamelib_bind (runtime/src/gamelib_entry.cpp), so it needs nothing exported from the program. The program gets
 // the two module tables back. Both use the same C++ runtime (a DLL on Windows, the system's on Linux), so the
 // LongJmp the runtime throws for a guest longjmp is caught by the recompiled function that called setjmp.
@@ -20,13 +20,14 @@
 #include <string>
 
 #include <nx/cpu.h>
+#include <nx/hook.h>
 #include <nx/module.h>
 
 namespace nx {
 
 // Raised whenever the boundary changes: what the generated code calls, these structs, or the layout of CPU. A library
 // built for another version is refused (the program says to build the game code again) rather than run.
-constexpr uint32_t kGameLibAbi = 2;
+constexpr uint32_t kGameLibAbi = 3;
 
 // Both sides check it: an older or newer cpu.h with the same kGameLibAbi still can't load.
 constexpr uint64_t gamelib_layout() {
@@ -42,6 +43,7 @@ struct GameLibHost {
     uint64_t (*mrs)(CPU& c, uint32_t sysreg);
     void (*msr)(CPU& c, uint32_t sysreg, uint64_t value);
     void (*trace_sp)(CPU& c, uint64_t pc);
+    HookFn (*find_hook)(const char* name);
 };
 
 struct GameLib {

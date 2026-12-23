@@ -43,6 +43,17 @@ def cstr(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def read_hooks(path, module):
+    """{function address: hook name} for this module: lines "<module> <offset> <name>", # starts a comment."""
+    hooks = {}
+    with open(path) as f:
+        for line in f:
+            words = line.split("#")[0].split()
+            if words and words[0] == module:
+                hooks[int(words[1], 16)] = words[2]
+    return hooks
+
+
 _job = None  # (emitter, batches, output folder), set before the workers fork
 
 
@@ -51,7 +62,8 @@ def emit_batch(k):
     e.handled, e.unhandled = 0, collections.Counter()
     text = "\n\n".join(e.function(f) for f in batches[k])
     with open_if_changed(os.path.join(out_dir, f"code_{k:03d}.cpp")) as out:
-        out.write('#include "funcs.h"\n\n' + text + "\n")
+        hooked = any(f.start in e.hooks for f in batches[k])
+        out.write('#include "funcs.h"\n' + ("#include <nx/hook.h>\n" if hooked else "") + "\n" + text + "\n")
     return e.handled, e.unhandled
 
 
@@ -63,6 +75,7 @@ def main():
     ap.add_argument("--base", default="0x4000000000")
     ap.add_argument("--only", nargs="*", default=None, help="only these function addresses (debug)")
     ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1), help="processes that emit code")
+    ap.add_argument("--hooks", help="games/<game>/hooks.txt: functions the program may hook (nx/hook.h)")
     args = ap.parse_args()
     base = int(args.base, 0)
     name = args.name
@@ -73,7 +86,11 @@ def main():
     print(f"analysis: {len(an.functions)} functions, {len(an.jump_tables)} jump tables ({time.time() - t:.1f}s)")
 
     os.makedirs(args.out, exist_ok=True)
-    e = emit.Emitter(an, prefix=name)
+    hooks = read_hooks(args.hooks, name) if args.hooks else {}
+    unknown = hooks.keys() - {f.start for f in an.functions}
+    if unknown:
+        raise SystemExit(f"{args.hooks}: no function of {name} starts at " + ", ".join(map(hex, sorted(unknown))))
+    e = emit.Emitter(an, prefix=name, hooks=hooks)
     funcs = an.functions
     if args.only:
         want = {int(x, 16) for x in args.only}

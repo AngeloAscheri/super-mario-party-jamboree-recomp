@@ -45,6 +45,14 @@ the 32 textures. `tests/shader_cache_test.cpp` checks that every array of every 
 A pass that draws with an EQUAL depth test after a depth prepass needs an exact test (grass, bushes): the positions are
 `Invariant`, so it works on desktop GPUs. `NX_EQUAL_EXACT=0` relaxes it, as the base did for Metal.
 
+## Internal resolution
+
+On a television the game draws the scene at 1600x900 or less (dynamic resolution) into 1920x1080 buffers and scales it to
+the window's 1920x1080. It never asks for the display's resolution, which is where Wonder takes the setting from, so
+`games/jamboree/resolution.cpp` hooks the four functions that decide those sizes (`games/jamboree/hooks.txt`, `nx/hook.h`).
+With a resolution chosen the scene is drawn at that size and the dynamic scaling is off; the game's own buffers, depth
+and post-processing follow by themselves. Some targets keep a size of their own (1920x1080, 960x540).
+
 ## Sound
 
 The game uses the SDK's `AudioRenderer`, rendered in process (`hle_audio.cpp`), as Wonder does. Its execution mode is at

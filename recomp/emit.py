@@ -120,8 +120,9 @@ from .emit_neon_wide import NeonWideOps  # noqa: E402
 
 
 class Emitter(ExtOps, VecLdSt, IntOps, FpOps, NeonOps, NeonWideOps):
-    def __init__(self, an, prefix="sub"):
+    def __init__(self, an, prefix="sub", hooks=None):
         self.an = an
+        self.hooks = hooks or {}  # function address -> hook name (nx/hook.h)
         self.m = an.module
         self.cs = capstone.Cs(capstone.CS_ARCH_ARM64, capstone.CS_MODE_ARM)
         self.cs.detail = True
@@ -253,7 +254,9 @@ class Emitter(ExtOps, VecLdSt, IntOps, FpOps, NeonOps, NeonWideOps):
                 stmt += f" nx::trace_sp(c, {B} + {a:#x}ull);"
             body.append((a, f"{stmt} // {i.mnemonic} {i.op_str}"))
             last_term = i.mnemonic in ("b", "br", "ret", "udf", "brk") or stmt.endswith("return; }")
-        out = [f"void {self.fn(f.start)}(nx::CPU& NX_RESTRICT c) {{"]
+        hook = self.hooks.get(f.start)
+        name = self.fn(f.start) + ("_original" if hook else "")
+        out = [f"{'static ' if hook else ''}void {name}(nx::CPU& NX_RESTRICT c) {{"]
         sj = self.setjmp_sites
         if sj or pads:
             # Functions that call setjmp run inside a try: a longjmp on one of their buffers resumes after the call.
@@ -294,6 +297,11 @@ class Emitter(ExtOps, VecLdSt, IntOps, FpOps, NeonOps, NeonWideOps):
         if sj or pads:
             out.append("    } }")
         out.append("}")
+        if hook:
+            out.append(f"void {self.fn(f.start)}(nx::CPU& NX_RESTRICT c) {{")
+            out.append(f'    static const nx::HookFn hook = nx::find_hook("{hook}");')
+            out.append(f"    if (hook) hook(c, {name}); else {name}(c);")
+            out.append("}")
         return "\n".join(out)
 
     # ---- instruction dispatch -----------------------------------------------------------------------------
