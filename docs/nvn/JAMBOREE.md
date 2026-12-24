@@ -67,6 +67,31 @@ scenes); fixed shadows are in maps made once (2048x2048, not depth). The shadow 
 shaders too (`scale_shadow_rows`, `nvn_spirv_patch.cpp`; the row is named in `games/jamboree/shadows.cpp`). With the map
 alone made larger the edges show steps.
 
+## Widescreen
+
+The aspect ratio setting (21:9, 32:9, 48:9, and 16:10, which is higher) has two halves.
+
+The renderer (`nvn_ultrawide.cpp`) makes the 16:9 render targets wider, with their viewports, scissors, clears and copies;
+the game goes on seeing 1920x1080. A render target here has bit 3 in its flags (0xC, the window's 0xD); images from files
+have 4 and one of 1920x1080 must not be touched.
+
+The cameras and the interface are hooks (`games/jamboree/widescreen.cpp`, `hooks.txt`):
+
+- A Bezel viewport can make the camera it draws with from the game's, for a target of another shape. The game leaves that
+  off; it is turned on for cameras with the shape of the screen, perspective and orthographic. The rest have to come out
+  untouched: turned on for the lights' cameras too, it gave the shadow maps another shape and the plaza a shadow of its
+  own.
+- So the interface keeps its size, in the middle. Where it follows the world (`LytPosFrom3DPos`, `ScreenPosFrom3DPos`) the
+  position is corrected. A picture or window of 1920 units (fades, wipes, menu backgrounds) is stretched, its children not.
+- A texture projected on the layout (the blurred world behind dialogs) is spread over the screen, not over 1920 units.
+- What the game leaves just outside of a 16:9 screen, to slide it in later, is not drawn, except where the interface
+  follows the world.
+- Films keep their shape, on black.
+
+Seen in 21:9, 32:9 and 16:10 from the start to a turn of the first board; in 21:9 also Big-Top Quiz and the rules of
+Stone-Eye Bowling, with its split screen. Minigames that work out screen positions themselves are not covered (some modules
+call `Camera::CalculateWorldToViewport`: menu00, menu01, mg0118, mg0802, mg1703), nor is 48:9 tried.
+
 ## Depth mode
 
 The game calls `nvnDeviceSetDepthMode(1)`: clip-space z from 0 to w, as in Vulkan. Wonder leaves the default, -w to w,

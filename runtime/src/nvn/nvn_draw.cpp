@@ -616,18 +616,6 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     PipelineKey key;
     std::memset(&key, 0, sizeof key);  // the key is compared byte for byte
     key.vs = vs, key.fs = fs, key.gs = gs;
-    static const bool cam_patch = !(std::getenv("NX_UW_CAMERA") && std::getenv("NX_UW_CAMERA")[0] == '0');
-    if (uw_on() && cam_patch && !g_uw_wide && t.color_count && t.colors[0]) {
-        const Texture* layer = get<Texture>(t.colors[0]);
-        if (layer && layer->format == 0x25 && (layer->flags & 8)) uw_ui_vertex_shader(vs);
-    }
-    static const bool ui_learn = std::getenv("NX_UW_UI") && std::string(std::getenv("NX_UW_UI")) == "learn";
-    const bool ui_pick = !cam_patch || (ui_learn ? uw_is_ui_vertex_shader(vs) : !g_state.depth.depth_test);
-    if (g_uw_wide && ui_pick && uw_vs_scaled(vs)) {
-        bool samples_wide = false;
-        for (const ResolvedTexture& r : g_textures.resolved) samples_wide |= r.image && r.image->uw;
-        if (!samples_wide && uw_factor() > 1.0f) key.uw_x = 1.0f / uw_factor();
-    }
     static const bool uw_trace = std::getenv("NX_UW_TRACE") && std::string(std::getenv("NX_UW_TRACE")) == "1";
     if (uw_trace && t.color_count && t.colors[0]) {
         Texture* dst = get<Texture>(t.colors[0]);
@@ -663,38 +651,6 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
                     (unsigned long long)g_frame.load(), shape, unsigned(g_uw_wide), vs ? vs->hash.c_str() : "-",
                     fs ? fs->hash.c_str() : "-", unsigned(g_state.depth.depth_test), unsigned(g_state.has_viewport),
                     g_state.viewport[0], g_state.viewport[1], g_state.viewport[2], g_state.viewport[3], sources.c_str());
-            }
-
-            // The broad trace can spend its 500 entries on world materials before UI shaders are learned. Keep a
-            // separate, bounded trace for those shaders so HUD draws remain visible later in a long session.
-            static const bool uw_trace_ui = std::getenv("NX_UW_TRACE_UI") &&
-                                            std::string(std::getenv("NX_UW_TRACE_UI")) == "1";
-            if (uw_trace_ui && g_uw_wide && vs && uw_is_ui_vertex_shader(vs)) {
-                std::string ui_state = std::string(shape) + ":" + vs->hash + ":" +
-                                       (fs ? fs->hash : "-") + ":d" + std::to_string(g_state.depth.depth_test) +
-                                       ":vp" + std::to_string(g_state.has_viewport) + "/" +
-                                       std::to_string(g_state.viewport[0]) + "," + std::to_string(g_state.viewport[1]) +
-                                       "," + std::to_string(g_state.viewport[2]) + "," + std::to_string(g_state.viewport[3]);
-                std::string ui_sources;
-                for (const ResolvedTexture& r : g_textures.resolved) {
-                    GpuImage* sampled = r.texture ? image_of(r.texture) : nullptr;
-                    Texture* source = r.texture ? get<Texture>(r.texture) : nullptr;
-                    if (!sampled || !source) continue;
-                    char b[112];
-                    std::snprintf(b, sizeof b, "%llx:%ux%u/f%x%s ", (unsigned long long)r.texture,
-                                  sampled->logical_width, sampled->logical_height, source->format,
-                                  sampled->uw ? "W" : "");
-                    ui_sources += b;
-                }
-                ui_state += ":src=" + ui_sources;
-                static std::set<std::string> seen_uw_ui_draws;
-                static unsigned uw_ui_draw_count = 0;
-                if (seen_uw_ui_draws.insert(ui_state).second && uw_ui_draw_count++ < 1000) {
-                    log("nvn: UW UI trace: frame=%llu target=%s vs=%s fs=%s depth=%u viewport=%u,%d,%d,%d,%d sources=%s",
-                        (unsigned long long)g_frame.load(), shape, vs->hash.c_str(), fs ? fs->hash.c_str() : "-",
-                        unsigned(g_state.depth.depth_test), unsigned(g_state.has_viewport), g_state.viewport[0],
-                        g_state.viewport[1], g_state.viewport[2], g_state.viewport[3], ui_sources.c_str());
-                }
             }
         }
     }

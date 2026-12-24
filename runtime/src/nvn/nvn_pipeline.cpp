@@ -204,8 +204,7 @@ VkShaderStageFlags stage_bit(ShaderStage s) {
 // `unwritten`: fragment input locations the vertex stage does not write (default_unwritten_inputs).
 std::map<std::tuple<const ShaderInfo*, std::string, uint32_t, std::string>, VkShaderModule> g_modules;  // module_of
 
-VkShaderModule module_of(const ShaderInfo* s, const uint8_t* kinds = nullptr, uint32_t unwritten = 0,
-                         float uw_x = 0.0f, float uw_x_offset = 0.0f) {
+VkShaderModule module_of(const ShaderInfo* s, const uint8_t* kinds = nullptr, uint32_t unwritten = 0) {
     auto& cache = g_modules;
     // The integer-vertex-input patch (skinned models' bone indices; without it Metal refuses every character's
     // pipeline, DEBUG.md #25/#26). NX_INT_ATTRIBS=0 turns it off.
@@ -214,11 +213,7 @@ VkShaderModule module_of(const ShaderInfo* s, const uint8_t* kinds = nullptr, ui
     std::string k = kinds && !off ? std::string(reinterpret_cast<const char*>(kinds), 16) : std::string(16, '\0');
     const bool uw_frag_x = s->stage == ShaderStage::Fragment && uw_fragcoord_x_on();
     std::string variant = int_texture_key(s);
-    variant.push_back(uw_x > 0.0f ? '\1' : uw_frag_x ? '\2' : '\0');
-    if (uw_x > 0.0f) {
-        variant.append(reinterpret_cast<const char*>(&uw_x), sizeof uw_x);
-        variant.append(reinterpret_cast<const char*>(&uw_x_offset), sizeof uw_x_offset);
-    }
+    variant.push_back(uw_frag_x ? '\2' : '\0');
     auto& m = cache[{s, k, unwritten, variant}];
     if (!m) {
         bool is_patched = false;
@@ -226,10 +221,6 @@ VkShaderModule module_of(const ShaderInfo* s, const uint8_t* kinds = nullptr, ui
         std::vector<uint32_t> code;
         code = patched_spirv(s, int_kinds, unwritten, &is_patched);
         if (s->stage == ShaderStage::Vertex) clip_z_module(s, code);  // NX_CLIP_Z_PATCH (nvn_spirv_clip.cpp)
-        if (uw_x > 0.0f && s->stage == ShaderStage::Vertex) {
-            std::vector<uint32_t> scaled;
-            if (patch_x_scale(code, scaled, uw_x, uw_x_offset)) code.swap(scaled);
-        }
         if (uw_frag_x) {
             std::vector<uint32_t> scaled;
             if (patch_fragcoord_x_scale(code, scaled)) code.swap(scaled);
@@ -682,8 +673,7 @@ std::shared_ptr<PipelineBuild> make_build(const PipelineKey& key, const ProgramL
         auto& st = stages[nstages++];
         st.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         st.stage = VkShaderStageFlagBits(stage_bit(s->stage));
-        st.module = module_of(s, s == key.vs ? int_kinds : nullptr, s == key.fs ? unwritten : 0,
-                              s == key.vs ? key.uw_x : 0.0f, s == key.vs ? key.uw_x_offset : 0.0f);
+        st.module = module_of(s, s == key.vs ? int_kinds : nullptr, s == key.fs ? unwritten : 0);
         st.pName = "main";
         // The module's identity for the GPL library keys: the same SPIR-V and patches give the same key, whichever
         // ShaderInfo (the game's or the startup catalog's) it came from.
@@ -696,12 +686,7 @@ std::shared_ptr<PipelineBuild> make_build(const PipelineKey& key, const ProgramL
         if (s == key.vs) id.append(reinterpret_cast<const char*>(int_kinds), 16);
         else id.append(reinterpret_cast<const char*>(&unwritten), sizeof unwritten);
         id += int_texture_key(s);
-        if (s == key.vs) {
-            id.append(reinterpret_cast<const char*>(&key.uw_x), sizeof key.uw_x);
-            id.append(reinterpret_cast<const char*>(&key.uw_x_offset), sizeof key.uw_x_offset);
-        } else if (uw_fragcoord_x_on()) {
-            id.push_back('\x01');
-        }
+        if (s != key.vs && uw_fragcoord_x_on()) id.push_back('\x01');
     }
 
     // Vertex input: each shader input location reads the attribute of the same index. Locations with no attribute

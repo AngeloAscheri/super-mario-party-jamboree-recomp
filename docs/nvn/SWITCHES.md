@@ -71,6 +71,8 @@ Shaders: `spirv-cross private/jamboree/spirv/<hash>.spv --version 450` shows the
 | `NX_DUMP_PATCHED=<hash>,...` | those shaders as the driver gets them, after every patch → `<data root>/patched_<hash>.spv` (for `spirv-val`, `spirv-dis`) | nvn_spirv_patch.cpp |
 | `NX_SHADOW_TEST=silhouettes\|all` | `silhouettes`: what a shadow map holds darkens whatever it projects onto, in front or not; `all`: everything that reads a shadow map is in shadow | nvn_spirv_patch.cpp, nvn_sampler.cpp |
 | `NX_TRACE_TARGET=depth<width>` | with `NX_TRACE_DRAWS`: the draws into a depth map of that width | nvn_draw_trace.cpp |
+| `NX_ULTRAWIDE=<w>x<h>` | the shape of the screen, as the aspect ratio setting gives it; with `NX_ASPECT_PROFILE=21:9` (`32:9`, `16:10`, `48:9`, `16:9`), which wins over the saved setting | nvn_ultrawide.cpp |
+| `NX_UW_TRACE=1` | widescreen: the cameras seen and which are widened, the panes stretched and those not drawn (each once), and the draws into large targets | games/jamboree/widescreen.cpp, nvn_draw.cpp |
 | `NX_TRACE_FS_BLOCKS=1` | with the draw trace: the fragment stage's uniform blocks and constant data | nvn_draw_trace.cpp |
 | `NX_NO_TARGET_SCALE=1` | the internal resolution setting leaves the render targets at the game's size (bisecting) | nvn_image.cpp |
 | `NX_NO_HOOKS=1` | the functions of `games/<game>/hooks.txt` run as they are (bisecting) | loader.cpp |

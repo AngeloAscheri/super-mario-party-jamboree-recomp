@@ -233,8 +233,6 @@ struct ShaderInfo {
     bool masks_known = false;
     uint64_t dynamic_uniforms = 0, written_storage = 0;
     mutable uint32_t int_tex_gen = 0;
-    mutable uint8_t uw_ui_vs = 0;
-    mutable uint8_t uw_scaled_cache = 0;
 };
 
 // Moves a geometry shader's descriptors, numbered like a vertex shader's, to their own range. Others stay.

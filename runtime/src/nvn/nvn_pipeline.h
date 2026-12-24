@@ -82,8 +82,6 @@ struct PipelineKey {
     uint32_t discard = 0;       // SetRasterizerDiscard: drawn for its vertex shader's stores (nvn_draw.cpp)
     uint32_t depth_bounds = 0;  // SetDepthBounds (only where the device has the depthBounds feature)
     uint32_t alpha_to_coverage = 0;  // BindMultisampleState (G7)
-    float uw_x = 0;
-    float uw_x_offset = 0;
 };
 // `may_skip`: the caller can draw this in the next frame instead (nvn_pipeline_async.h). A pipeline not compiled yet
 // is then compiled on a worker and VK_NULL_HANDLE returned meanwhile; otherwise it is compiled here, as before.

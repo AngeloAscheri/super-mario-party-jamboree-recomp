@@ -1,3 +1,17 @@
 # Functions of the game that games/jamboree/*.cpp hooks (nx/hook.h): module, offset, name. After a change run
 # tools/recompile.py and build the game code. The offsets are those of version 2.3.0 (v458752).
 main 0x560e8   set_dynamic_resolution   # RendererModule: dynamic resolution on or off (bool)
+main 0x862f90  viewport_adjust_camera   # nn::bezel::Viewport: draw with a camera adjusted to the target (bool)
+main 0x8636a8  viewport_adjusted_camera # nn::bezel::Viewport: makes that camera from the game's
+main 0x1cb010  layout_position          # bex::util::LytPosFrom3DPos, by layer number
+main 0x1cb200  layout_position_of_layer # the same, by layer
+main 0x394880  screen_position          # ca::util::ScreenPosFrom3DPos
+main 0x861a68  viewport_set_camera         # nn::bezel::Viewport::SetCamera(camera)
+main 0x8615f0  viewport_set_camera_of_type # nn::bezel::Viewport::SetCamera(type, camera)
+main 0x1405638 layout_picture_matrix     # nn::ui2d::Picture::LoadMtx
+main 0x1406e6c layout_picture_draw       # nn::ui2d::Picture::DrawSelf
+main 0x1411ff0 layout_window_draw        # nn::ui2d::Window::DrawSelf
+main 0x140a36c layout_text_draw          # nn::ui2d::TextBox::DrawSelf
+main 0x13ffaa0 layout_pane_matrix        # nn::ui2d::Pane::LoadMtx, and Window's
+main 0x1411120 layout_window             # nn::ui2d::Window::Calculate
+main 0x13f9f54 layout_texture_projection # nn::ui2d::Material: the matrix of a projected texture
