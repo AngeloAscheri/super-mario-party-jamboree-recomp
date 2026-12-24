@@ -14,6 +14,7 @@
 #include <set>
 
 #include "nvn_pipeline.h"
+#include "platform.h"
 
 namespace nx::nvn {
 
@@ -552,9 +553,76 @@ static void shadow_test(std::vector<uint32_t>& code) {
     }
 }
 
+static ShadowMapRow& shadow_map_row() {
+    static ShadowMapRow row;
+    return row;
+}
+void set_shadow_map_row(ShadowMapRow row) { shadow_map_row() = std::move(row); }
+
+// The row above, as if the game had made its shadow map `scale` times larger.
+static bool scale_shadow_rows(const std::vector<uint32_t>& in, int scale, std::vector<uint32_t>& out) {
+    const ShadowMapRow& target = shadow_map_row();
+    if (scale <= 1 || target.handles.empty()) return false;
+    constexpr uint32_t kName = 5, kTypeFloat = 22, kConstant = 43, kFunction = 54, kLoad = 61, kAccessChain = 65,
+                       kDrefFirst = 89, kDrefLast = 90, kFMul = 133;
+    uint32_t block = 0, float_type = 0;
+    bool shadow_texture = false, compares = false;
+    std::map<uint32_t, uint32_t> constants, chains;  // chains: pointer -> component of the row
+    size_t first_function = 0;
+    const std::string block_name = "fp_c" + std::to_string(target.block);
+    for (size_t i = 5; i < in.size();) {
+        const uint32_t op = in[i] & 0xFFFF, words = in[i] >> 16;
+        if (!words || i + words > in.size()) return false;
+        const uint32_t* w = &in[i];
+        if (op == kName && words >= 3) {
+            const char* text = reinterpret_cast<const char*>(w + 2);
+            const std::string name(text, strnlen(text, (words - 2) * 4));
+            if (name == block_name) block = w[1];
+            for (const std::string& handle : target.handles) shadow_texture |= name == "fp_t_" + handle;
+        } else if (op == kTypeFloat && w[2] == 32) {
+            float_type = w[1];
+        } else if (op == kConstant && words == 4) {
+            constants[w[2]] = w[3];
+        } else if (op == kFunction && !first_function) {
+            first_function = i;
+        } else if (op == kAccessChain && words == 7 && w[3] == block) {
+            auto row = constants.find(w[5]), component = constants.find(w[6]);
+            if (row != constants.end() && component != constants.end() && row->second == target.row && component->second < 4)
+                chains[w[2]] = component->second;
+        }
+        compares |= op >= kDrefFirst && op <= kDrefLast;
+        i += words;
+    }
+    if (!block || !shadow_texture || !compares || !float_type || !first_function || chains.empty()) return false;
+    uint32_t bound = in[3];
+    const uint32_t larger = bound++, smaller = bound++;
+    const float up = float(scale), down = 1.0f / float(scale);
+    out.assign(in.begin(), in.begin() + first_function);
+    for (auto [id, value] : {std::pair{larger, up}, std::pair{smaller, down}}) {
+        uint32_t bits;
+        std::memcpy(&bits, &value, 4);
+        out.insert(out.end(), {(4u << 16) | kConstant, float_type, id, bits});
+    }
+    for (size_t i = first_function; i < in.size();) {
+        const uint32_t op = in[i] & 0xFFFF, words = in[i] >> 16;
+        const size_t at = out.size();
+        out.insert(out.end(), in.begin() + i, in.begin() + i + words);
+        if (op == kLoad)
+            if (auto chain = chains.find(in[i + 3]); chain != chains.end()) {
+                const uint32_t loaded = bound++;
+                out[at + 2] = loaded;
+                out.insert(out.end(), {(5u << 16) | kFMul, in[i + 1], in[i + 2], loaded, chain->second < 2 ? smaller : larger});
+            }
+        i += words;
+    }
+    out[3] = bound;
+    return true;
+}
+
 std::vector<uint32_t> patched_spirv(const ShaderInfo* s, const uint8_t* kinds, uint32_t unwritten, bool* int_inputs) {
     std::vector<uint32_t> code = s->spirv, next;  // each pass reads `code` and leaves its result in `next`
     shadow_test(code);
+    if (s->stage == ShaderStage::Fragment && scale_shadow_rows(code, shadow_scale_multiplier(), next)) code.swap(next);
     bool is_int = kinds && patch_int_inputs(code, kinds, next);
     if (is_int) code.swap(next);
     if (int_inputs) *int_inputs = is_int;
@@ -580,6 +648,13 @@ std::vector<uint32_t> patched_spirv(const ShaderInfo* s, const uint8_t* kinds, u
     if (init_outputs && s->stage == ShaderStage::Vertex && init_vertex_outputs(code, next)) code.swap(next);
     if (strip_unused_interlock(code, next)) code.swap(next);  // nvn_spirv_unused.cpp
     if (s->stage == ShaderStage::Vertex && drop_unused_cull_distance(code, next)) code.swap(next);
+    // NX_DUMP_PATCHED=<hash>[,<hash>...]: those shaders as the driver gets them, to <data root>/patched_<hash>.spv.
+    static const std::string dump = std::getenv("NX_DUMP_PATCHED") ? std::getenv("NX_DUMP_PATCHED") : "";
+    if (!dump.empty() && dump.find(s->hash) != std::string::npos)
+        if (FILE* f = plat::fopen_utf8(plat::data_root() + "/patched_" + s->hash + ".spv", "wb")) {
+            std::fwrite(code.data(), 4, code.size(), f);
+            std::fclose(f);
+        }
     return code;
 }
 

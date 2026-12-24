@@ -83,6 +83,16 @@ void fxaa_release();
 // nvn_sampler.cpp: the player's anisotropic filtering (0 the game's, 2..16); read at the first sampler (a restart).
 void set_anisotropy(int level);
 // nvn_image.cpp: shadow map resolution multiplier (1, 2, 4); applies on texture creation / restart.
+int shadow_scale_multiplier();
+// A game whose shaders read the size of their shadow map from a uniform: fragment block c[`block`], row `row` holds
+// (1 / width, 1 / height, width, height) in every shader that compares against the texture whose handle is at `handles`
+// (Ryujinx's name, "cb4_F4"). With a larger map the row is scaled in the shaders, or the filter's samples would stay a
+// pixel of the small map apart and the edge would show steps (nvn_spirv_patch.cpp).
+struct ShadowMapRow {
+    uint32_t block = 0, row = 0;
+    std::vector<std::string> handles;
+};
+void set_shadow_map_row(ShadowMapRow row);
 void set_shadow_scale(int mult);
 // The player's VSync (0 On: FIFO, 1 Fast: MAILBOX else IMMEDIATE, 2 Adaptive: FIFO_RELAXED, 3 Off: IMMEDIATE);
 // a change re-makes the swapchain at the next present. NX_VSYNC=on|fast|adaptive|off overrides it.

@@ -54,6 +54,19 @@ times for 4K; the game itself is told nothing. Its dynamic resolution is turned 
 was no longer made. `NX_NO_TARGET_SCALE=1` and `NX_NO_HOOKS=1` turn each part off, `NX_TRACE_TEXTURES=1` logs the images
 made larger.
 
+The scene (1600x900) and the interface (1920x1080) have different scales, 2.4 and 2 for 4K. The smaller targets take the
+scale of the size they are a half or a quarter of, never that of the last large one made: the two 800x450 layers of the
+depth of field had different scales, and for two frames of a camera change the blurred character stood beside the sharp one.
+
+## Shadows
+
+Moving objects and characters have a map each, a D32 array of four cascades, 853x853 on a television (1024x1024 in some
+scenes); fixed shadows are in maps made once (2048x2048, not depth). The shadow resolution setting makes the cascades 2 or
+4 times larger. The materials take four samples a pixel of the map apart and read that distance from the scene block
+(`c4[57]` = 1/width, 1/height, width, height; 2,936 shaders use the first two, 197 all four), so it is scaled in the
+shaders too (`scale_shadow_rows`, `nvn_spirv_patch.cpp`; the row is named in `games/jamboree/shadows.cpp`). With the map
+alone made larger the edges show steps.
+
 ## Depth mode
 
 The game calls `nvnDeviceSetDepthMode(1)`: clip-space z from 0 to w, as in Vulkan. Wonder leaves the default, -w to w,

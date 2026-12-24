@@ -66,6 +66,9 @@ Shaders: `spirv-cross private/jamboree/spirv/<hash>.spv --version 450` shows the
 | `NX_HANDHELD=1` | handheld mode: the game renders for 1280x720 | svc_am.cpp |
 | `NX_ASTC_DECODE=1|linear|srgb|<hex>,...` | ASTC decoded on the CPU even where the GPU has it (all, one half, or the listed NVN formats) (compare with the hardware decoder; DEBUG-2 #69) | nvn_vk.cpp, nvn_upload.cpp |
 | `NX_SNAP_DEPTH=<width>[:<every n frames>]` | each depth-only pass on a depth map of that width (shadow maps), copied when it ends → `frames/<frame>_depth<layer>_<draw>.pgm`, its range in the log | nvn_debug.cpp |
+| `NX_SHADOW_SCALE=<1\|2\|4>` | the shadow resolution setting, for one run | nvn_image.cpp |
+| `NX_ANISOTROPY=<0\|2\|4\|8\|16>` | the texture filtering setting, for one run | nvn_sampler.cpp |
+| `NX_DUMP_PATCHED=<hash>,...` | those shaders as the driver gets them, after every patch → `<data root>/patched_<hash>.spv` (for `spirv-val`, `spirv-dis`) | nvn_spirv_patch.cpp |
 | `NX_SHADOW_TEST=silhouettes\|all` | `silhouettes`: what a shadow map holds darkens whatever it projects onto, in front or not; `all`: everything that reads a shadow map is in shadow | nvn_spirv_patch.cpp, nvn_sampler.cpp |
 | `NX_TRACE_TARGET=depth<width>` | with `NX_TRACE_DRAWS`: the draws into a depth map of that width | nvn_draw_trace.cpp |
 | `NX_TRACE_FS_BLOCKS=1` | with the draw trace: the fragment stage's uniform blocks and constant data | nvn_draw_trace.cpp |

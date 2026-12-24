@@ -31,14 +31,20 @@ uint64_t simulated_image_memory_budget() {
 
 std::atomic<int> g_shadow_scale{1};
 
+}  // namespace
+
+// The player's multiplier, latched at the first use: shaders are patched for it (scale_shadow_rows), so a change applies
+// after a restart, as the menu says. NX_SHADOW_SCALE=<1|2|4> overrides it.
 int shadow_scale_multiplier() {
-    if (const char* e = std::getenv("NX_SHADOW_SCALE"); e && *e) {
-        int v = std::atoi(e);
-        if (v == 1 || v == 2 || v == 4) return v;
-    }
-    int v = g_shadow_scale.load(std::memory_order_relaxed);
-    return (v == 2 || v == 4) ? v : 1;
+    static const int latched = [] {
+        int v = g_shadow_scale.load(std::memory_order_relaxed);
+        if (const char* e = std::getenv("NX_SHADOW_SCALE"); e && *e) v = std::atoi(e);
+        return v == 2 || v == 4 ? v : 1;
+    }();
+    return latched;
 }
+
+namespace {
 
 float render_scale_for(const Texture& texture) {
     const uint32_t target_width = internal_resolution_target_width();
@@ -49,7 +55,10 @@ float render_scale_for(const Texture& texture) {
     // scissors already use the scale of their own attachment in nvn_draw.cpp.
     const bool shadow_depth = eligible && (texture.flags & 0x8) && texture.format == 0x32 &&
                               texture.width == texture.height && texture.width >= 1360;
-    if (shadow_depth) return float(shadow_scale_multiplier());
+    // Jamboree's: one D32 layer per cascade, 853x853 on a television (1024 * 900 / 1080: they follow the scene's height).
+    const bool shadow_cascades = (texture.flags & 0x8) && texture.levels <= 1 && texture.target == 4 &&
+                                 texture.format == 0x35 && texture.width == texture.height && texture.width >= 512;
+    if (shadow_depth || shadow_cascades) return float(shadow_scale_multiplier());
     if (!target_width) return 1.0f;  // Original / dynamic
     static const bool off = std::getenv("NX_NO_TARGET_SCALE") != nullptr;  // bisecting
     if (off) return 1.0f;
@@ -61,7 +70,14 @@ float render_scale_for(const Texture& texture) {
         scene_scale = float(target_width) / float(texture.width);
         return scene_scale;
     }
-    if (eligible && wide) return scene_scale;
+    if (eligible && wide) {
+        // A half, a quarter... of a full-size target takes that target's scale, whichever full-size one was made last: a
+        // game with a 1600x900 scene under a 1920x1080 interface made the 800x450 layers of one depth of field at two
+        // scales, and the blurred foreground was drawn beside the sharp one.
+        uint32_t full = texture.width;
+        while (full < 1360) full *= 2;
+        return full <= 1920 ? float(target_width) / float(full) : scene_scale;
+    }
     return 1.0f;
 }
 
