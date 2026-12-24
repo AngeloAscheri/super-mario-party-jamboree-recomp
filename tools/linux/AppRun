@@ -1,12 +1,13 @@
 #!/bin/sh
-# AppImage entry: SuperWonders, with what ships beside it (game-build/, VERSION, update.ini) in usr/bin
-HERE=$(dirname "$(readlink -f "$0")")
-if [ "${1:-}" = "--recomp-prepare" ]; then
+# The AppImage's entry. The program and its tools stay in the image; the game the setup builds, the settings and the saves
+# go to ~/.local/share/smp-recomp (platform_linux.cpp), or to usr/bin/data when the image was unpacked.
+here=$(dirname "$(readlink -f "$0")")
+unset PYTHONHOME PYTHONPATH
+if [ "${1:-}" = --setup ]; then  # the setup without a window: --setup --exefs DIR --romfs DIR --data-root DIR
     shift
-    exec "$HERE/usr/bin/game-build/python/bin/python3" -I -B \
-        "$HERE/usr/bin/game-build/setup_game.py" setup "$@"
+    exec "$here/usr/bin/game-build/python/bin/python3" -I -B -u "$here/usr/bin/game-build/tools/setup_game.py" setup "$@"
 fi
-if [ -x "$HERE/usr/bin/wonder-launcher" ]; then
-    exec "$HERE/usr/bin/wonder-launcher" "$@"
+if [ "${1:-}" = --play ]; then
+    exec "$here/usr/bin/jamboree" "$@"
 fi
-exec "$HERE/usr/bin/wonder" "$@"
+exec "$here/usr/bin/jamboree-launcher" "$@"

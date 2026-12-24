@@ -34,15 +34,16 @@ H="$DOTNET_ROOT/dotnet private/build/spirv_harness/bin/Release/net10.0/spirv_har
 
 Build products go to `private/build/spirv_harness/` (set in the harness's `Directory.Build.props`; one `obj/<project>`
 per project). `Ryujinx.Common` and `Spv.Generator` build inside their own checkout; the translator itself is built by
-`translator/` (below). The build needs `patch` (macOS has it).
+`translator/` (below). The patches
+are applied by `tools/maxwell/apply_patch.py`, so the build needs Python and not `patch`. On Linux,
+`tools/linux/translator.sh` does all of this and leaves a self-contained program in `build/linux/translator`.
 
 ### Setup (Windows)
 
 Same pieces, Windows 11 / PowerShell: the system-wide .NET SDK 10.0.401, the same Ryubing archive (`tar` ships with
-Windows), `spirv-val` from the Vulkan SDK. Windows has no `patch`, so on `Windows_NT` the translator csproj runs
-`tools/maxwell/apply_patch.py` instead (same arguments; unified diff after a free-text header, exact hunks with
-patch's offset search, CRLF-insensitive, keeps the source's line ends); it uses `private\venv` if present, else
-`python` (`-p:PatchPython=...`). The harness writes `results.tsv` with LF, strips Windows paths from stack frames
+Windows), `spirv-val` from the Vulkan SDK. `tools/maxwell/apply_patch.py` takes `patch`'s arguments (unified diff after a
+free-text header, exact hunks with patch's offset search, CRLF-insensitive, keeps the source's line ends); it runs with
+`private\venv` if present, else `python` (`-p:PatchPython=...`). The harness writes `results.tsv` with LF, strips Windows paths from stack frames
 and orders manifests with `/`, so its output is the same bytes as on macOS.
 
 ```powershell

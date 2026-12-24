@@ -15,3 +15,6 @@ __pycache__/
 # Local tooling state and run logs.
 nx.log
 *.log
+
+# Packages and what they are made from (tools/linux/).
+/build/

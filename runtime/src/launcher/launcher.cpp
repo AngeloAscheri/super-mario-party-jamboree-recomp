@@ -178,8 +178,8 @@ Kit find_kit() {
 #else
     const fs::path py = file(kit / "python" / "bin" / "python3") ? kit / "python" / "bin" / "python3" : fs::path("python3");
 #endif
-    if (file(kit / "setup_game.py")) {
-        k.script = str(kit / "setup_game.py");
+    if (file(kit / "tools" / "setup_game.py")) {
+        k.script = str(kit / "tools" / "setup_game.py");
         k.python = py.is_absolute() ? str(py) : "python3";
 #if NX_CPU_TIER == 2
         std::ifstream f(kit / "kit-id-v2.txt");
@@ -229,7 +229,7 @@ Kit find_kit() {
 enum class Ready { Yes, NotSetUp, Rebuild };
 struct Status {
     Ready ready = Ready::NotSetUp;
-    bool kit_outdated = false;
+    bool kit_outdated = false;  // with Rebuild: the library of an older version, which still plays (--play)
     std::string installed_version;
     std::string why;
 };
@@ -265,7 +265,11 @@ Status check_status(const Kit& kit) {
             s.why = abi_why.empty() ? "This version of Jamboree Recomp requires rebuilding the game code." : abi_why;
             return s;
         }
+        // It loads, but the hooks (games/jamboree/hooks.txt) are compiled into it: a new one would never run.
         s.kit_outdated = true;
+        s.ready = Ready::Rebuild;
+        s.why = "This version builds the game's code differently. Set up again: only that step is repeated.";
+        return s;
     }
     s.ready = Ready::Yes;
     return s;
@@ -764,7 +768,7 @@ void progress_card(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
                   int(secs) % 60);
     const ImVec2 ls = bf->CalcTextSizeA(sfs, FLT_MAX, 0, line);
     dl->AddText(bf, sfs, {(p0.x + p1.x - ls.x) * 0.5f, bb.y + 26 * k}, th.text_dim, line);
-    const char* note = "This happens once, and again only after an update that needs it. It takes about 15 minutes.";
+    const char* note = "This happens once, and again only after an update that needs it. It takes from 10 minutes to an hour, depending on the processor.";
     const ImVec2 ns = bf->CalcTextSizeA(sfs * 0.9f, FLT_MAX, 0, note);
     dl->AddText(bf, sfs * 0.9f, {(p0.x + p1.x - ns.x) * 0.5f, bb.y + 26 * k + ls.y + 16 * k},
                 ui::mix(th.text_off, th.text_dim, 0.4f), note);
@@ -2792,7 +2796,8 @@ void run() {
             if (_wcsicmp(fs::path(path).filename().c_str(), L"jamboree.exe") == 0) {
                 const Status status = check_status(find_kit());
                 overlay::set_game_version(status.installed_version);
-                if (status.ready != Ready::Yes) {
+                if (status.kit_outdated) log("game: %s", status.why.c_str());
+            if (status.ready != Ready::Yes && !status.kit_outdated) {
                     log("game: cannot start: %s", status.why.c_str());
                     const std::string message = status.why +
                         "\n\nOpen jamboree-launcher.exe, select your game files and complete Set up game files.";
@@ -2808,7 +2813,8 @@ void run() {
             self.filename() == "jamboree" && file(self.parent_path() / "jamboree-launcher")) {
             const Status status = check_status(find_kit());
             overlay::set_game_version(status.installed_version);
-            if (status.ready != Ready::Yes) {
+            if (status.kit_outdated) log("game: %s", status.why.c_str());
+            if (status.ready != Ready::Yes && !status.kit_outdated) {
                 log("game: cannot start: %s", status.why.c_str());
                 std::fprintf(
                     stderr,

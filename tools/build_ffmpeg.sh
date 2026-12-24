@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 FFMPEG=9.0.3 FFMPEG_SHA=ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da
 NASM=3.02 NASM_SHA=87336eba53b4acfe917424ab5d500d2b0054d9f5148d35c2273ccf2cfb712f0d
-T=$PWD/private/third_party JOBS=${JOBS:-8}
+T=${NX_THIRD_PARTY:-$PWD/private/third_party} JOBS=${JOBS:-8}  # (the package's: tools/linux/package.sh)
 
 fetch() {  # url file sha256
     mkdir -p "$(dirname "$2")"

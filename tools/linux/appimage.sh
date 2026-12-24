@@ -1,12 +1,12 @@
 #!/bin/bash
-# tools/linux/appimage.sh: build/dist/SuperWonders-v<version>-Linux-x64.AppImage (and the .tar.gz), built in an Ubuntu
-# 22.04 container (podman; tools/linux/Containerfile) so it runs on glibc 2.35+ distributions. After Savage Wind's
-# tools/linux/appimage.sh (MIT). x86_64 only. See tools/linux/package.sh for what goes in.
-#   TRANSLATOR=<published linux-x64 spirv_harness> [REPO=owner/name] tools/linux/appimage.sh
+# tools/linux/appimage.sh: build/dist/smp-recomp-<version>-x86_64.AppImage, packed by tools/linux/package.sh in an Ubuntu
+# 22.04 container (podman; tools/linux/Containerfile), so that it runs on distributions with glibc 2.35 or later. Run
+# tools/linux/translator.sh first. After Savage Wind's and SuperWonders' tools/linux/appimage.sh (MIT).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-: "${TRANSLATOR:?TRANSLATOR=<a published linux-x64 spirv_harness (dotnet publish ... -r linux-x64 --self-contained)>}"
-podman build -q -t localhost/superwonders-build:amd64 -f tools/linux/Containerfile tools/linux >/dev/null
-TR=$(realpath "$TRANSLATOR")
-podman run --rm -v "$PWD:/src" -v "$TR:/translator:ro" -w /src -e TRANSLATOR=/translator -e REPO="${REPO-vfjoo888/SuperWonders}" \
-    localhost/superwonders-build:amd64 tools/linux/package.sh
+[ -x build/linux/translator/spirv_harness ] || { echo "run tools/linux/translator.sh first"; exit 1; }
+IMAGE=localhost/smp-recomp-build:amd64
+podman build -q -t $IMAGE -f tools/linux/Containerfile tools/linux >/dev/null
+# (label=disable: SELinux would hide the checkout from the container; relabelling it would touch every file)
+podman run --rm --security-opt label=disable -v "$PWD:/src" -w /src -e PACK_HOME="$HOME" -e JOBS="${JOBS:-}" \
+    $IMAGE tools/linux/package.sh

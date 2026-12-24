@@ -15,8 +15,10 @@ makes goes in the data root (private/jamboree). Each step is skipped while its i
     ffmpeg     a small FFmpeg for the movies (tools/build_ffmpeg.sh; it downloads the source)
     code       the game's code recompiled and compiled                     -> private/jamboree/{gen,build}
 
-Run it inside the development container (tools/build.sh says how). The shader translator is NX_SPIRV_HARNESS, or a
-build of tools/maxwell/spirv_harness (docs/nvn/TRANSLATOR.md).
+In a checkout, run it inside the development container (tools/build.sh says how); the shader translator is
+NX_SPIRV_HARNESS, or a build of tools/maxwell/spirv_harness (docs/nvn/TRANSLATOR.md). A release (tools/pack_release.py)
+carries this file and all it needs in game-build/, laid out like the repository, with a translator, a compiler, a Python
+and a font: there FFmpeg is already beside the program, and the game's code goes to <data root>/game/ (tools/gamebuild.py).
 Progress: "progress <0..1> <what>" lines, which the launcher reads.
 """
 import argparse
@@ -38,7 +40,12 @@ PROGRAM_ID = 0x0100965017338000
 MAIN_ID = "D70CE1726C979E45ED4200E9C2B23B2A258FDC18"  # update v458752 (runtime/src/launcher/game_version.cpp too)
 ROMFS_MODULE, ROMFS_MODULE_ID = "mgInst.nro", "A4CC4D6F7DEE6F839B3FBE2BE1E430959A914239"
 MODULES = ("main", "sdk", "subsdk0")
+KIT = os.path.isdir(os.path.join(ROOT, "toolchain"))  # a release's game-build/, not a checkout
 STEPS = (("analysis", 0.01), ("romfs", 0.04), ("shaders", 0.20), ("font", 0.01), ("ffmpeg", 0.04), ("code", 0.70))
+if KIT:
+    STEPS = (("analysis", 0.01), ("romfs", 0.05), ("shaders", 0.20), ("font", 0.01), ("code", 0.73))
+# Free space each step takes, in MB, with some to spare. The RomFS counts when it is copied.
+SPACE = {"analysis": 100, "romfs": 5700, "shaders": 1200, "font": 10, "code": 3500}
 
 
 def say(fraction, what):
@@ -65,6 +72,9 @@ def build_id(path, magic, at):
 
 
 def system_font():
+    own = os.path.join(ROOT, "fonts", "DejaVuSans.ttf")  # a release's
+    if os.path.isfile(own):
+        return own
     found = []
     if shutil.which("fc-match"):
         r = subprocess.run(["fc-match", "--sort", "--format=%{file}\n", "DejaVu Sans"], capture_output=True, text=True)
@@ -80,6 +90,9 @@ def system_font():
 
 
 def translator():
+    own = os.path.join(ROOT, "translator", "spirv_harness")
+    if KIT and os.path.isfile(own):
+        return [own]
     exe = os.environ.get("NX_SPIRV_HARNESS")
     if exe and os.path.isfile(exe):
         return ["dotnet", exe] if exe.endswith(".dll") else [exe]
@@ -91,7 +104,7 @@ class Setup:
     def __init__(self, a):
         self.exefs, self.romfs = os.path.abspath(a.exefs), os.path.abspath(a.romfs)
         self.data = os.path.abspath(a.data_root or os.path.join(ROOT, "private", "jamboree"))
-        self.work = os.path.join(ROOT, "private", "jamboree")  # the generated code and its build: always here
+        self.work = os.path.join(ROOT, "private", "jamboree")  # a checkout's generated code and its build: always here
         self.state_path = os.path.join(self.data, "setup-state.txt")
         self.mode, self.jobs = getattr(a, "romfs_mode", "link"), getattr(a, "jobs", 1)
         self.skip = {"code"} if getattr(a, "skip_code", False) else set()
@@ -123,15 +136,23 @@ class Setup:
         """What each step depends on. The inputs are one known version, so its build ids stand for them."""
         game = MAIN_ID + ROMFS_MODULE_ID
         recomp = sorted(glob.glob(os.path.join(ROOT, "recomp", "*.py")))
-        return {
+        if KIT:
+            sys.path.insert(0, TOOLS)  # (python -I leaves the script's folder out)
+            import gamebuild
+            code = gamebuild.kit_id(gamebuild.cpu_tier()) + MAIN_ID
+        else:
+            code = digest(recomp + [os.path.join(TOOLS, "recompile.py"),
+                                    os.path.join(ROOT, "games", "jamboree", "hooks.txt")], game)
+        ids = {
             "analysis": digest([os.path.join(TOOLS, "nso2bin.py")], game),
-            "romfs": digest([], os.path.realpath(self.romfs), self.mode),
+            "romfs": digest([], os.path.realpath(self.romfs) if self.mode == "link" else game, self.mode),
             "shaders": digest(sorted(glob.glob(os.path.join(MAXWELL, "*.py"))) + [os.path.join(TOOLS, "bea.py")], game),
-            "font": digest([os.path.join(TOOLS, "fonts", "make_button_font.py")], system_font() or ""),
-            "ffmpeg": digest([os.path.join(TOOLS, "build_ffmpeg.sh")]),
-            "code": digest(recomp + [os.path.join(TOOLS, "recompile.py"),
-                                      os.path.join(ROOT, "games", "jamboree", "hooks.txt")], game),
+            "font": digest([os.path.join(TOOLS, "fonts", "make_button_font.py")] + [f for f in [system_font()] if f]),
+            "code": code,
         }
+        if not KIT:
+            ids["ffmpeg"] = digest([os.path.join(TOOLS, "build_ffmpeg.sh")])
+        return ids
 
     def outputs(self, step):
         return {"analysis": [self.path("analysis", m + ".bin") for m in MODULES],
@@ -139,7 +160,8 @@ class Setup:
                 "shaders": [self.path("shader_programs.bin"), self.path("spirv", "results.tsv")],
                 "font": [self.path("fonts", "shared.ttf"), self.path("fonts", "shared_5.ttf")],
                 "ffmpeg": [os.path.join(ROOT, "private", "third_party", "ffmpeg", "lib", "libavcodec.so")],
-                "code": [os.path.join(self.work, "build", "jamboree")]}[step]
+                "code": [self.path("game", "libjamboree_game.so") if KIT else
+                         os.path.join(self.work, "build", "jamboree")]}[step]
 
     def state(self):
         try:
@@ -182,6 +204,25 @@ class Setup:
         if p.wait():
             sys.stderr.write("".join(tail))
             raise SystemExit(f"error: {what[0].lower() + what[1:]} failed (exit {p.returncode})")
+
+    def relay(self, cmd, at, share):
+        """A tool that writes progress lines of its own."""
+        p = subprocess.Popen(cmd, cwd=ROOT, env=dict(os.environ, PYTHONPATH=ROOT, PYTHONUNBUFFERED="1"),
+                             stdout=subprocess.PIPE, text=True, errors="replace")
+        for line in p.stdout:
+            m = re.match(r"progress ([\d.]+) (.*)", line)
+            if m:
+                say(at + share * float(m.group(1)), m.group(2))
+            else:
+                print(line, end="", flush=True)
+        if p.wait():
+            raise SystemExit(p.returncode)
+
+    def check_space(self, todo):
+        need = sum(mb for step, mb in SPACE.items() if step in todo and (step != "romfs" or self.mode == "copy"))
+        free = shutil.disk_usage(self.data).free >> 20
+        if free < need:
+            raise SystemExit(f"error: {self.data} has {free / 1024:.1f} GB free and the setup needs {need / 1024:.1f} GB")
 
     # ---- the steps ----
     def step_analysis(self, at, share):
@@ -226,6 +267,8 @@ class Setup:
         self.run(tool + ["--batch", work, "--out", self.path("spirv"), "--jobs", str(self.jobs), "--no-val"],
                  at + share * 0.3, share * 0.7, "Translating the shaders", r"^\s*(\d+)/(\d+)\s")
         shutil.copyfile(os.path.join(work, "shader_programs.bin"), self.path("shader_programs.bin"))
+        if KIT:
+            shutil.rmtree(work, ignore_errors=True)
 
     def step_font(self, at, share):
         base = system_font()
@@ -240,7 +283,7 @@ class Setup:
         self.run([os.path.join(TOOLS, "build_ffmpeg.sh")], at, share, "Building FFmpeg")
 
     def step_code(self, at, share):
-        dump = os.path.join(self.work, "dump")  # recompile.py takes one folder with both
+        dump = self.path("game", "work", "dump") if KIT else os.path.join(self.work, "dump")  # one folder with both
         os.makedirs(dump, exist_ok=True)
         for name, src in (("exefs", self.exefs), ("romfs", self.romfs)):
             link = os.path.join(dump, name)
@@ -248,6 +291,10 @@ class Setup:
                 if os.path.islink(link):
                     os.unlink(link)
                 os.symlink(src, link)
+        if KIT:
+            self.relay([sys.executable, os.path.join(TOOLS, "gamebuild.py"), "build", "--dump", dump, "--data-root",
+                        self.data, "--jobs", str(self.jobs)], at, share)
+            return
         self.run([sys.executable, os.path.join(TOOLS, "recompile.py"), "--dump", dump, "--out",
                   os.path.join(self.work, "gen"), "--jobs", str(self.jobs)], at, share * 0.05, "Recompiling the game")
         self.run([os.path.join(TOOLS, "build.sh"), "all"], at + share * 0.05, share * 0.95, "Compiling the game",
@@ -257,6 +304,9 @@ class Setup:
         self.check_inputs()
         os.makedirs(self.data, exist_ok=True)
         start, todo, at = time.time(), self.needed(), 0.0
+        self.check_space(todo)
+        if KIT:
+            os.nice(10)  # every core works for a good while: leave the desktop usable
         for step, share in STEPS:
             if step in todo:
                 print(f"{step}: {todo[step]}", flush=True)
@@ -283,7 +333,7 @@ def main():
         p.add_argument("--data-root")
         p.add_argument("--romfs-mode", choices=("link", "copy"), default="link")
         if name == "setup":
-            p.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
+            p.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1 if KIT else (os.cpu_count() or 2) // 2))
             p.add_argument("--skip-code", action="store_true", help="everything but the game's code")
     a = ap.parse_args()
     s = Setup(a)

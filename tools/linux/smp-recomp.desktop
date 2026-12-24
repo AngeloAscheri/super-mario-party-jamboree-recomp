@@ -2,7 +2,7 @@
 Type=Application
 Name=Jamboree Recomp
 Comment=Super Mario Party Jamboree, recompiled for PC (bring your own game files)
-Exec=jamboree
+Exec=AppRun
 Icon=smp-recomp
 Categories=Game;
 Terminal=false
@@ -10,4 +10,4 @@ Actions=Configuration;
 
 [Desktop Action Configuration]
 Name=Settings
-Exec=jamboree --config
+Exec=AppRun --config

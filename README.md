@@ -47,6 +47,18 @@ no H.264.
 
 The unit tests need no game files: configure with `-DNX_TESTS=ON`, build and run `ctest`.
 
+## The Linux package
+
+```sh
+tools/linux/translator.sh   # the shader translator, with the .NET 10 SDK
+tools/linux/appimage.sh     # build/dist/smp-recomp-<version>-x86_64.AppImage, with podman
+```
+
+The AppImage holds the program and everything the setup needs (recompiler, translator, compiler, Python), and nothing of
+the game: the first start asks for your `exefs` and `romfs` folders and builds the game on your machine, in
+`~/.local/share/smp-recomp`. It needs x86-64, glibc 2.35 or later, a Vulkan 1.3 GPU and about 11 GB free (6 GB if the
+RomFS is used where it is). `tools/pack_release.py check` refuses a package with anything of the game in it.
+
 ## How it works
 
 | Part | Where |

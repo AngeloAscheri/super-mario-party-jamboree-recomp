@@ -1,0 +1,40 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Super Mario Party Jamboree Recompiled",
+  "repo": "AngeloAscheri/super-mario-party-jamboree-recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Decrypted Super Mario Party Jamboree with update 2.3.0 applied (a folder with exefs and romfs)",
+      "formats": [{ "type": "folder" }],
+      "check": { "file": "exefs/main" }
+    }
+  ],
+  "start": { "program": ["AppRun"], "args": ["--play"], "env": { "NX_DATA_ROOT": "{data}" } },
+  "prepare": {
+    "program": ["AppRun"],
+    "args": ["--setup", "--exefs", "{input:game}/exefs", "--romfs", "{input:game}/romfs", "--data-root", "{data}",
+             "--romfs-mode", "copy"],
+    "label": "Build the game and its shaders from your dump",
+    "done": ["{data}/game/libjamboree_game.so", "{data}/shader_programs.bin", "{data}/extract/romfs"],
+    "keeps_copy": true
+  },
+  "config": [{ "id": "main", "format": "ini", "file": [{ "path": "{data}/pc-settings.ini" }] }],
+  "saves": ["{data}/user/save"],
+  "folders": { "logs": [{ "path": "{data}" }] },
+  "settings": [
+    { "id": "fullscreen", "label": "Full screen", "defaults": { "fullscreen": "0" },
+      "choices": [{ "label": "Off", "set": { "fullscreen": "0" } }, { "label": "On", "set": { "fullscreen": "1" } }] },
+    { "id": "aspect_ratio", "label": "Aspect ratio", "defaults": { "aspect_ratio": "0" },
+      "choices": [{ "label": "16:9 (original)", "set": { "aspect_ratio": "0" } }, { "label": "16:10", "set": { "aspect_ratio": "3" } },
+                  { "label": "21:9", "set": { "aspect_ratio": "1" } }, { "label": "32:9", "set": { "aspect_ratio": "2" } }] },
+    { "id": "resolution", "label": "Internal resolution", "defaults": { "internal_resolution": "0" },
+      "choices": [{ "label": "Original", "set": { "internal_resolution": "0" } }, { "label": "1080p", "set": { "internal_resolution": "3" } },
+                  { "label": "1440p", "set": { "internal_resolution": "4" } }, { "label": "4K", "set": { "internal_resolution": "5" } }] },
+    { "id": "shadow_scale", "label": "Shadow resolution", "defaults": { "shadow_scale": "1" },
+      "choices": [{ "label": "1x", "set": { "shadow_scale": "1" } }, { "label": "2x", "set": { "shadow_scale": "2" } },
+                  { "label": "4x", "set": { "shadow_scale": "4" } }] }
+  ],
+  "system": { "linux": { "graphics": { "vulkan": "1.3" } } }
+}
