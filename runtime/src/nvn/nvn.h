@@ -250,6 +250,7 @@ struct SamplerInfo {  // NVN enums (nvn_sampler.cpp)
 struct ViewInfo {
     uint32_t base_level = 0, levels = 0, min_layer = 0, layers = 0, swizzle = 0;
     uint32_t format = 0;  // NVN format the view reads/writes the texture as (an sRGB view of RGBA8); 0: the texture's
+    int32_t depth_stencil_mode = -1;  // what sampling a depth-stencil texture reads: 0 depth, 1 stencil; -1: not set
 };
 ViewInfo read_view(CPU& c, uint64_t view);  // nvn_objects.cpp; a null view gives the defaults
 

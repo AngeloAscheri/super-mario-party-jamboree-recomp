@@ -323,12 +323,14 @@ VkImageView view_of(GpuImage& img, VkImageViewType type, const ViewInfo& view) {
     uint32_t min_layer = std::min(view.min_layer, img.layers - 1);
     bool whole = base == 0 && levels == img.levels && min_layer == 0 && (!view.layers || view.layers == img.layers);
     VkFormat format = view_format(img, view.format);
-    if (type == img.view_type && identity(m) && whole && format == img.format) return img.view;
+    const bool stencil = reads_stencil(img, view);
+    if (type == img.view_type && identity(m) && whole && format == img.format && !stencil) return img.view;
     auto& cache = g_sampled_views;
     uint64_t range = uint64_t(base) | uint64_t(levels) << 16 | uint64_t(min_layer) << 32 | uint64_t(view.layers) << 48;
     uint32_t mapping = uint32_t(m.r) | uint32_t(m.g) << 8 | uint32_t(m.b) << 16 | uint32_t(m.a) << 24;
-    SampledKey key{img.image, type, mapping, range, uint64_t(format)};
-    uint64_t h = uintptr_t(img.image) >> 4 ^ range * 31 ^ mapping ^ uint64_t(type) << 5 ^ uint64_t(format);
+    SampledKey key{img.image, type, mapping, range, uint64_t(format) | uint64_t(stencil) << 32};
+    uint64_t h = uintptr_t(img.image) >> 4 ^ range * 31 ^ mapping ^ uint64_t(type) << 5 ^ uint64_t(format) ^
+                 uint64_t(stencil) << 6;
     ViewHit& hit = g_view_hits[(h ^ h >> 8) & 255];
     if (hit.view && hit.key == key) return hit.view;
     auto& v = cache[key];
@@ -344,7 +346,7 @@ VkImageView view_of(GpuImage& img, VkImageViewType type, const ViewInfo& view) {
         if (type == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY) layers -= layers % 6;
         if (!view_compatible(img, type, layers)) return VK_NULL_HANDLE;
         ci.subresourceRange = {img.aspect == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
-                                   ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT)
+                                   ? VkImageAspectFlags(stencil ? VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_DEPTH_BIT)
                                    : img.aspect,
                                base, levels, min_layer, layers};
         VkImageViewUsageCreateInfo usage{};
@@ -363,6 +365,10 @@ bool ufloat_raw() {
 }
 
 }  // namespace
+
+bool reads_stencil(const GpuImage& img, const ViewInfo& view) {
+    return img.aspect == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT) && view.depth_stencil_mode == 1;
+}
 
 void record_pipeline_key(const PipelineKey& key) {
     if (!key.vs || key.vs->hash.size() != 16 || (key.fs && key.fs->hash.size() != 16)) return;

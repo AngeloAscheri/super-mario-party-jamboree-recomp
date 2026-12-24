@@ -99,6 +99,13 @@ which the runtime assumed for every game (`VK_EXT_depth_clip_control`). Stored d
 object cast a shadow (the map was right, the comparison never failed) and the depth of field blurred what it should focus
 on. The mode is now the one the game sets (`nvn_device.cpp`, `depth_near_is_zero`).
 
+## Stencil textures
+
+Some passes sample a depth-stencil texture (format 0x35) through a view whose depth-stencil mode is 1, which reads the
+stencil: the final pass that draws white outlines around marked objects (`6c21383fc336ddf4`, minigame mg1701), mg0913's
+last rounds and the cream of mg1807. The runtime gives them a view of the stencil and declares the binding as an
+unsigned integer texture (`reads_stencil`, `nvn_pipeline.h`). With the depth instead, objects turn white or striped.
+
 ## Sound
 
 The game uses the SDK's `AudioRenderer`, rendered in process (`hle_audio.cpp`), as Wonder does. Its execution mode is at

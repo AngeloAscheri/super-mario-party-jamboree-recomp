@@ -135,6 +135,8 @@ uint32_t unwritten_inputs(const ShaderInfo* vs, const ShaderInfo* fs);
 // returns other values). The draws record which bindings are sampled with integer views (note_int_texture, from
 // gather_textures); those bindings are then declared as integer images and every result is bitcast to float.
 uint32_t vk_int_kind(VkFormat format);  // 0 float or normalized, 1 unsigned integer, 2 signed integer
+// Whether sampling the image with this view reads its stencil (unsigned integers, in R) rather than its depth.
+bool reads_stencil(const GpuImage& img, const ViewInfo& view);
 // Records the kind of a binding (set 2) of `s`. True when it is new: modules and pipelines of `s` change.
 bool note_int_texture(const ShaderInfo* s, uint32_t binding, uint32_t kind);
 uint32_t int_texture_kind(const ShaderInfo* s, uint32_t binding);  // 0 when none recorded

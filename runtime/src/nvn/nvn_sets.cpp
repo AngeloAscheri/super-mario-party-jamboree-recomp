@@ -774,7 +774,7 @@ uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
         // An integer view behind a float declaration: the module declares it as an integer image, and the sampler
         // filters nearest (integer formats have no linear filtering; Maxwell ignores the filter for them).
         if (img && b->image.component == ScalarType::Float && !b->image.depth && !b->array_stride)
-            if (uint32_t kind = vk_int_kind(view_format(*img, r.view.format))) {
+            if (uint32_t kind = reads_stencil(*img, r.view) ? 1u : vk_int_kind(view_format(*img, r.view.format))) {
                 note_int_texture(s, b->binding, kind);
                 SamplerInfo nearest = r.sampler;
                 nearest.min_filter = nearest.min_filter >= 2 ? 2u : 0u;

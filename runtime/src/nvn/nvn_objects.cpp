@@ -93,6 +93,7 @@ ViewInfo read_view(CPU& c, uint64_t view) {
     if (driver(c, "nvnTextureViewGetSwizzle", {view, tmp, tmp + 4, tmp + 8, tmp + 12}) & 1)
         for (int k = 0; k < 4; k++) v.swizzle |= std::min<uint32_t>(ld<uint32_t>(tmp + 4 * k), 5) << (8 * k);
     if (driver(c, "nvnTextureViewGetFormat", {view, tmp}) & 1) v.format = ld<uint32_t>(tmp);
+    if (driver(c, "nvnTextureViewGetDepthStencilMode", {view, tmp}) & 1) v.depth_stencil_mode = ld<int32_t>(tmp);
     return v;
 }
 
@@ -722,8 +723,10 @@ void TexturePoolRegister(CPU& c) {
             (unsigned long long)(tt ? tt->memory : 0), tt ? tt->width : 0, tt ? tt->height : 0, (unsigned long long)c.x[3],
             v.base_level, v.levels, v.min_layer, v.layers, v.swizzle, v.format);
     }
-    if (v.swizzle)
-        if (auto* t = get<Texture>(c.x[2])) t->pool_swizzle = v.swizzle;
+    if (auto* t = get<Texture>(c.x[2])) {
+        if (v.swizzle) t->pool_swizzle = v.swizzle;
+        if (v.depth_stencil_mode < 0) v.depth_stencil_mode = int32_t(t->depth_stencil_mode);
+    }
     if (auto* d = get<DescriptorPool>(c.x[0])) {
         std::lock_guard lk(objects_lock());
         uint32_t id = uint32_t(c.x[1]);
@@ -741,7 +744,8 @@ void TexturePoolRegister(CPU& c) {
         if (std::find(slots.begin(), slots.end(), slot) == slots.end()) slots.push_back(slot);
         if (old && old != c.x[2]) release_kept(old);
         // A view setting only a base level, first layer or format counts too (it was dropped: level 0 sampled).
-        if (v.base_level || v.levels || v.min_layer || v.layers || v.swizzle || v.format)
+        if (v.base_level || v.levels || v.min_layer || v.layers || v.swizzle || v.format ||
+            v.depth_stencil_mode > 0)
             d->views[uint32_t(c.x[1])] = v;
         else
             d->views.erase(uint32_t(c.x[1]));
