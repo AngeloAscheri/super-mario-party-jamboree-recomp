@@ -267,7 +267,7 @@ int detect_gamepad_style(SDL_Gamepad* pad) {
 // NX_FAST_FORWARD=<seconds> (unattended runs): as if the hotkey were held from that long after the first call on.
 bool fast_forward() {
     static const char* const env = std::getenv("NX_FAST_FORWARD");
-    if (env) {
+    if (env && g_unattended_fast_forward.load(std::memory_order_relaxed)) {
         static const uint64_t from = monotonic_ns() + uint64_t(std::atof(env) * 1e9);
         if (monotonic_ns() >= from) return true;
     }

@@ -30,6 +30,10 @@ README.
 | `NX_INPUT_SCRIPT="<s>:<button>:<hold s>;..."` | presses buttons at times after the first pad read (A B X Y L R ZL ZR PLUS MINUS LEFT RIGHT UP DOWN; directions also push the stick) | input_script.cpp |
 | `NX_INPUT_SCRIPT=@<file>` | the same items, read from what is appended to the file while the game runs, timed from when they are read: drives a run from a shell | input_script.cpp |
 | `NX_FAST_FORWARD=<s>` | as if the fast-forward hotkey were held from that many seconds on: the game clock runs 4x, without a frame limit (Linux) | platform_linux_input.cpp |
+| `NX_LOG_SPEED=1` | the frame rate and the game's clock against the real one, every 5 s (another number: every that many) | games/jamboree/frame_rate.cpp |
+| `NX_FIXED_UPDATE=0` | the physics stays at 60 updates per second above 60 fps | games/jamboree/frame_rate.cpp |
+| `NX_TEST_STEP=<fps>` | every frame lasts 1/fps s for the game, however long it took | games/jamboree/frame_rate.cpp |
+| `NX_TEST_SCENES=<mg0101,board3,..>` | minigames and boards one after another (`_AT`, `_SPEED`, `NX_TEST_SCENE_SECONDS`) | games/jamboree/test_scenes.cpp |
 | `NX_INPUT="<frame>:<button>,..."` | older, per presented frame, 8-frame presses | hle_hid.cpp |
 | `NX_TRACE_FS=1` | every file the game opens or looks for; also counts reads of streamed audio (`.bwav`) | hle_fs.cpp |
 | `NX_HEADLESS=1` | no visible window, nothing presented; frames still render and dump (unattended runs) | platform_mac.cpp, nvn_vk.cpp |

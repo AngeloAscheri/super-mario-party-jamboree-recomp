@@ -3,6 +3,7 @@
 //     NX_TEST_SCENES=mg0101,board3       minigames by module name (romfs/nro), and new parties by the board's number
 //                                        (0 to 6); any other scene starts with whatever the game had set up
 //     NX_TEST_SCENES_AT=bd01             the scene whose request starts the list (default: the first board)
+//     NX_TEST_SCENES_SPEED=1             NX_FAST_FORWARD ends where the list starts
 //     NX_TEST_SCENE_SECONDS=40           goes on to the next one after this long, if the game did not (default: never)
 //
 // The players are the ones the game had set up; each minigame gets its teams as in the Minigame mode
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "nvn/nvn.h"
+#include "platform.h"
 
 namespace nx {
 
@@ -103,6 +105,7 @@ uint64_t advance(CPU& c) {
         const std::string& scene = l.scenes[l.next++];
         log("test scenes: %s starts at frame %llu", scene.c_str(), (unsigned long long)g_frame.load());
         l.since = Clock::now();
+        if (std::getenv("NX_TEST_SCENES_SPEED")) plat::g_unattended_fast_forward = false;
         if (l.board()) {
             set_up_board(c, uint32_t(std::atoi(scene.c_str() + 5)));
             return reinterpret_cast<uint64_t>("bd01");

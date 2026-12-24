@@ -106,6 +106,21 @@ stencil: the final pass that draws white outlines around marked objects (`6c2138
 last rounds and the cream of mg1807. The runtime gives them a view of the stencil and declares the binding as an
 unsigned integer texture (`reads_stencil`, `nvn_pipeline.h`). With the depth instead, objects turn white or striped.
 
+## More than 60 frames per second
+
+nn::bezel measures every frame and hands the time to the game (`bex::MainModule::GetDeltaTime`, some 3,200 calls). The
+few places that ask for the length of a frame (`GetTimePerFrame`, always 1/60 s) only turn numbers of frames into seconds.
+So a higher cap in the settings gives more frames at the same speed: at 60, 120 and 240 the game's clock keeps to the
+real one (`NX_LOG_SPEED=1`).
+
+PhysX is the exception, with 60 fixed updates per second: at 120, what it moves (mg1607's balls) alternated long and short
+steps. When a frame is shorter than that step, the fixed update takes the frame's own time, once per frame
+(`games/jamboree/frame_rate.cpp`, a hook on the engine's time step). `NX_FIXED_UPDATE=0` leaves it at 60.
+
+A scene may also ask the engine for a fixed step, every frame counting as 1/60 s, as the 20 minigames mg14xx and mg18xx
+do: they ran twice as fast at 120, and at half speed with a cap of 30. Such a scene gets the 60 frames per second it counts on while it lasts, and with a lower
+cap the step takes the frame's length. The log says `frame rate: the scene has a fixed step`.
+
 ## Speed
 
 Two waits held the board at 60 to 78 fps on the development machine, with neither the CPU nor the GPU busy for much

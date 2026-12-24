@@ -5,12 +5,14 @@ translated ahead of time to C++ and built with a normal compiler; a runtime writ
 console's kernel, services and graphics driver (NVN on Vulkan).
 
 **Status: early.** The first Linux version is in [Releases](../../releases). A whole party on Mega Wiggler's Tree Party,
-its ten turns with their minigames up to the results, was played by scripts at about 60 fps on the development machine
-(parts of it fast-forwarded), without a crash. The other six boards start and play their first turn, and all 112
-minigames run, also without a crash. Most of that was checked from still pictures: whole parties on the other boards, the
-other modes, and playing with a real controller are untested.
+its ten turns with their minigames up to the results, was played by scripts (parts of it fast-forwarded), without a
+crash. The other six boards start and play their first turn, and all 112 minigames run, also without a crash. Most of
+that was checked from still pictures: whole parties on the other boards, the other modes, and playing with a real
+controller are untested.
 
-Beyond the console's picture there are higher internal resolutions, sharper shadows and widescreen (21:9, 32:9, 16:10).
+Beyond the console's picture there are higher internal resolutions, sharper shadows, widescreen (21:9, 32:9, 16:10) and,
+in the version under development, more than 60 frames per second at the right speed (20 of the 112 minigames stay at
+60).
 
 ## No game files here
 

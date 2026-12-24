@@ -1,6 +1,7 @@
 // What the runtime needs from the host OS. platform_win.cpp, platform_android.cpp, platform_mac.cpp and
 // platform_linux.cpp implement it.
 #pragma once
+#include <atomic>
 
 #include <array>
 #include <cstddef>
@@ -129,6 +130,7 @@ struct SixAxisState {
 };
 bool read_sixaxis(unsigned player, SixAxisState& out);
 #endif
+inline std::atomic<bool> g_unattended_fast_forward{true};  // false: NX_FAST_FORWARD is over (test_scenes.cpp)
 bool fast_forward();  // held: the game runs unpaced (Tab on PC; false where there is no key for it)
 bool paused();        // true when pause_in_background is enabled and the window is unfocused or minimized
 // Player 1's controller rumble: low (heavy) and high (light) motor, 0..1, scaled by the player's strength setting.

@@ -19,3 +19,4 @@ main 0x2cb940  scene_request_call        # bq::SceneBase::RequestCallScene (test
 main 0x2cb920  scene_request_exchange    # bq::SceneBase::RequestExchangeScene
 main 0x2cb964  scene_request_return      # bq::SceneBase::RequestReturnScene()
 main 0x2cb190  scene_update              # bq::SceneBase::UpdateMain
+main 0x988648  time_step                 # nn::bezel's time step: how long a frame lasts
