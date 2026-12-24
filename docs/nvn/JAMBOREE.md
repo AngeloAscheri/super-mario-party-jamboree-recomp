@@ -117,6 +117,9 @@ and in 21:9: the CPU sets the pace.
   rasterizer (above) come later, and their results made every frame wait for the whole of its GPU work
   (`count_stores`, `nvn_frames.cpp`). The log's `write-backs ... after the whole submit` should stay at 0.
 
+With the replay on its own thread, the game's waits for a submit (`wait_submits`, `nvn_queue.cpp`) are real ones. They
+used to end after 2 s, which a first start's pipelines can exceed; now they last until the replay is there.
+
 ## Sound
 
 The game uses the SDK's `AudioRenderer`, rendered in process (`hle_audio.cpp`), as Wonder does. Its execution mode is at

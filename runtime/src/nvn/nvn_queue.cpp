@@ -66,7 +66,9 @@ struct WaitSite {
 };
 WaitSite g_wait_sites[kWaitSites] = {{"sync wait"}, {"queue finish"}, {"pool invalidate"}, {"pool finalize"}};
 
-// Waits until the submits up to `seq` were replayed (2 s at most: a hung replay is logged, not waited forever).
+// Waits until the submits up to `seq` were replayed. A slow one is logged and waited for: a first start compiles
+// thousands of pipelines, and the memory the game is about to free is still read (it went on after 2 s before).
+// After a minute without the replay getting there it is taken as hung.
 void wait_submits(uint64_t seq, int site) {
     if (sync_loose() || !seq) return;
     WaitSite& w = g_wait_sites[site];
@@ -76,9 +78,13 @@ void wait_submits(uint64_t seq, int site) {
     uint64_t n = ++g_sub_blocked;
     if (n == 1 || n % 1000 == 0) log("nvn: %llu CPU waits blocked on a submit still being replayed", (unsigned long long)n);
     uint64_t t0 = plat::monotonic_ns();
-    if (!g_sub_cv.wait_for(lk, std::chrono::seconds(2), [seq] { return g_sub_done >= seq; }))
-        log("nvn: a CPU wait gave up after 2 s on submit %llu (%llu done)", (unsigned long long)seq,
-            (unsigned long long)g_sub_done);
+    for (int tries = 1; !g_sub_cv.wait_for(lk, std::chrono::seconds(2), [seq] { return g_sub_done >= seq; }); tries++) {
+        if (plat::paused()) tries = 1;  // the replay waits too (pace_present)
+        if (plat::paused() || (tries != 1 && tries != 30)) continue;
+        log("nvn: a CPU wait %s after %d s on submit %llu (%llu done)", tries == 1 ? "goes on" : "gave up", tries * 2,
+            (unsigned long long)seq, (unsigned long long)g_sub_done);
+        if (tries == 30) break;
+    }
     uint64_t dt = plat::monotonic_ns() - t0;
     w.blocked++, w.ns += dt, w.frame_ns += dt;
 }
