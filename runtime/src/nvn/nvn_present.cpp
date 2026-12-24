@@ -355,7 +355,7 @@ bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop,
     VkDescriptorSet set = descriptor_set(g.set_layout);
     Upload ubo = upload_alloc(sizeof(float) * 4 * kOverlayMax, 256);
     std::memset(ubo.ptr, 0, sizeof(float) * 4 * kOverlayMax);
-    VkDescriptorImageInfo ii{g.sampler, src.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkDescriptorImageInfo ii{g.sampler, stored_values_view(src), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     VkDescriptorBufferInfo bi{ubo.buffer, ubo.offset, sizeof(float) * 4 * kOverlayMax};
     VkWriteDescriptorSet w[2] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}, {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET}};
     w[0].dstSet = set, w[0].descriptorCount = 1, w[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;

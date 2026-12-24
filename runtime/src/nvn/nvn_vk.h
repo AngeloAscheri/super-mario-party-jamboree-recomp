@@ -73,6 +73,7 @@ bool fsr_active();
 // Upscales `src` into swapchain image `dst` (left in TRANSFER_DST_OPTIMAL) when FSR is on and `src` is smaller than
 // the fitted destination rectangle inside `extent`; false otherwise (the caller blits).
 bool fsr_record(VkCommandBuffer cb, GpuImage& src, GpuImage& dst, VkExtent2D extent, const int32_t* crop);
+VkImageView stored_values_view(GpuImage& src);  // for a UNORM display: an sRGB image's values, not converted to linear
 GpuImage* fsr_output();  // the last upscaled image, for frame dumps with NX_DUMP_FSR=1 (else null)
 void fsr_release();      // the swapchain goes away
 // nvn_fxaa.cpp: Post-process anti-aliasing on the presented image (0 Off, 1 FXAA, 2 SMAA; NX_AA / NX_FXAA).

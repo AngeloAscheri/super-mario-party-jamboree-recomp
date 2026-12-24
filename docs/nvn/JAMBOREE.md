@@ -96,6 +96,13 @@ narrower than the view they mark. In 16:10 mg1404's views lose a little at the s
 mg1304, mg1802). Minigames that work out screen positions themselves are not covered (some modules
 call `Camera::CalculateWorldToViewport`: menu00, menu01, mg0118, mg0802, mg1703), nor is 48:9 tried.
 
+## Colours in the window
+
+The game's window textures are sRGB, the swapchain is UNORM. `vkCmdBlitImage` between the two converts the values to linear
+ones: with a window of the picture's own size the game was much too dark. FSR and the resampling passes read the stored
+values; now the plain copy goes through them too (`resample.comp`, mode 2). Frame dumps are taken before the window, so they
+never showed it: `NX_DUMP_PRESENTED=1` dumps what the window gets.
+
 ## Depth mode
 
 The game calls `nvnDeviceSetDepthMode(1)`: clip-space z from 0 to w, as in Vulkan. Wonder leaves the default, -w to w,

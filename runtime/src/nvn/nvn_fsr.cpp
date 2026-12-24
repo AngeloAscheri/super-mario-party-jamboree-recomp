@@ -245,15 +245,21 @@ static int effective_mode() {
 
 bool fsr_active() { return effective_mode() == 1; }
 
+VkImageView stored_values_view(GpuImage& src) {
+    VkImageView view = source_view(src);
+    return view ? view : src.view;
+}
+
 bool fsr_record(VkCommandBuffer cb, GpuImage& src, GpuImage& dst, VkExtent2D extent, const int32_t* crop) {
     const int mode = effective_mode();
     if (!extent.width || !extent.height) return false;
     const PresentRect fit = fit_present_rect(src.width, src.height, extent);
     const VkExtent2D out_extent{fit.w, fit.h};
-    if (src.width == out_extent.width && src.height == out_extent.height) return false;
     const bool downscale = src.width > out_extent.width || src.height > out_extent.height;
-    if (mode == 0 && !downscale) return false;  // Bilinear upscaling uses the plain blit
-    if (mode == 0 && downscale) return false;   // Bilinear downscaling uses the plain blit when selected
+    // The same size, or bilinear: the plain blit does. Not from an sRGB image: the swapchain is UNORM, and a blit
+    // between the two converts the values to linear ones, which are shown too dark.
+    const bool plain = mode == 0 || (src.width == out_extent.width && src.height == out_extent.height);
+    if (plain && src.format != VK_FORMAT_R8G8B8A8_SRGB && src.format != VK_FORMAT_B8G8R8A8_SRGB) return false;
     const uint32_t lw = src.logical_width ? src.logical_width : src.width;
     const uint32_t lh = src.logical_height ? src.logical_height : src.height;
     if (crop && crop[2] > 0 && crop[3] > 0 && (crop[0] || crop[1] || uint32_t(crop[2]) != lw || uint32_t(crop[3]) != lh))
@@ -263,7 +269,7 @@ bool fsr_record(VkCommandBuffer cb, GpuImage& src, GpuImage& dst, VkExtent2D ext
     if (!view) return false;
     VkDescriptorSet set = g_easu_sets[g_easu_next++ % kRing];
 
-    const bool use_fsr = !downscale && mode == 1;
+    const bool use_fsr = !plain && !downscale && mode == 1;
     if (!use_fsr) {
         const bool int_down = downscale && (src.width % out_extent.width == 0) &&
                               (src.height % out_extent.height == 0) &&
@@ -271,7 +277,7 @@ bool fsr_record(VkCommandBuffer cb, GpuImage& src, GpuImage& dst, VkExtent2D ext
         struct {
             int32_t src_w, src_h, dst_w, dst_h, mode, pad;
         } pc{int32_t(src.width), int32_t(src.height), int32_t(out_extent.width), int32_t(out_extent.height),
-             int_down ? 0 : 1, 0};
+             plain ? 2 : int_down ? 0 : 1, 0};
         write_set(set, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, g_out.view);
         transition(cb, src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         transition(cb, g_out, VK_IMAGE_LAYOUT_GENERAL);
@@ -325,11 +331,11 @@ bool fsr_record(VkCommandBuffer cb, GpuImage& src, GpuImage& dst, VkExtent2D ext
     p_vkCmdBlitImage(cb, g_out.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                      1, &blit, VK_FILTER_NEAREST);
     static int logged_kind = -1;
-    const int kind = use_fsr ? 1 : (downscale && (src.width % out_extent.width == 0) &&
+    const int kind = plain ? 4 : use_fsr ? 1 : (downscale && (src.width % out_extent.width == 0) &&
                                     (src.height % out_extent.height == 0) ? 2 : 3);
     if (logged_kind != kind) {
         logged_kind = kind;
-        const char* name = kind == 1 ? "FSR 1" : (kind == 2 ? "Box/Area (linear)" : "Mitchell-Netravali (linear)");
+        const char* name = kind == 1 ? "FSR 1" : kind == 2 ? "Box/Area (linear)" : kind == 3 ? "Mitchell-Netravali (linear)" : "plain";
         log("nvn/vk: %s scaling %ux%u -> %ux%u (fmt %d)", name, src.width, src.height,
             out_extent.width, out_extent.height, int(src.format));
     }
