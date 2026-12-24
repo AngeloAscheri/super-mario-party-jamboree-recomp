@@ -25,6 +25,7 @@ namespace {
 constexpr float k169 = 16.0f / 9.0f;
 constexpr uint64_t kPaneName = 0xb0;  // nn::ui2d::Pane: its name in the layout file
 constexpr uint64_t kAdjustCamera = 0x862f90;  // viewport_adjust_camera, in hooks.txt
+constexpr uint64_t kUpdateCamera = 0x862be0;  // nn::bezel::Viewport: makes the adjusted camera again, as SetViewport does
 
 float& f32(uint64_t p) { return *reinterpret_cast<float*>(p); }
 uint8_t u8(uint64_t p) { return *reinterpret_cast<uint8_t*>(p); }
@@ -32,8 +33,8 @@ uint32_t& u32(uint64_t p) { return *reinterpret_cast<uint32_t*>(p); }
 
 // How much more of the world and of the interface's units there is to the sides, and above and below (a screen narrower
 // than 16:9).
-float more_x() { return std::max(nvn::uw_factor(), 1.0f); }
-float more_y() { return std::max(1.0f / nvn::uw_factor(), 1.0f); }
+float more_x() { return std::max(nvn::uw_shown_factor(), 1.0f); }
+float more_y() { return std::max(1.0f / nvn::uw_shown_factor(), 1.0f); }
 
 // nn::bezel::Viewport: 0x168 how to adjust (0 keep the height, 1 the width, 2 show all, 3 fill), 0x16c the target's
 // aspect, 0x1a8 and 0x1ac the size as a part of the target.
@@ -99,8 +100,23 @@ void viewport_adjusted_camera(CPU& c, Fn original) {  // (Viewport*, HandlePtr<C
                 screen ? ": widened" : asked ? ": adjusted by the game" : "");
     }
     // Any other camera, a light's for its shadow map among them, has to come out as it is: for a target of its own shape.
-    f32(viewport + 0x16c) = screen || asked ? k169 * nvn::uw_factor() : aspect / shape;
+    f32(viewport + 0x16c) = screen || asked ? k169 * nvn::uw_shown_factor() : aspect / shape;
     if (screen && u32(viewport + 0x168) == 0) u32(viewport + 0x168) = 2;  // narrower than 16:9: nothing is cut off
+    original(c);
+}
+
+// Viewport::GetDrawCamera(). The interface's camera is set once and for all: when a scene that is shown in 16:9 begins or
+// ends (uw_shown_factor), it is still the one for the other shape.
+void viewport_draw_camera(CPU& c, Fn original) {
+    const uint64_t viewport = c.x[0];
+    if (nvn::uw_on() && *reinterpret_cast<uint64_t*>(viewport + 0x148)) {
+        const float wide = k169 * nvn::uw_factor(), now = k169 * nvn::uw_shown_factor();
+        if (f32(viewport + 0x16c) == (now == wide ? k169 : wide)) {
+            const uint64_t x8 = c.x[8], lr = c.x[30];
+            call(c, kModuleBase + kUpdateCamera);
+            c.x[0] = viewport, c.x[8] = x8, c.x[30] = lr;
+        }
+    }
     original(c);
 }
 
@@ -280,6 +296,10 @@ void layout_texture_projection(CPU& c, Fn original) {
     c.x[31] = sp;
 }
 
+// Split screens whose interface is laid out over the views (sights, the lines between them, a frame around the player's):
+// it would stay in the middle while the views get wider.
+const bool g_kept = (nvn::uw_keep_169({"nro_mg0115", "nro_mg0122", "nro_mg1404", "nro_mg1408"}), true);
+
 }  // namespace
 
 NX_GAME_HOOK("layout_picture_draw", layout_picture_draw);
@@ -296,5 +316,6 @@ NX_GAME_HOOK("viewport_adjust_camera", viewport_adjust_camera);
 NX_GAME_HOOK("viewport_set_camera", viewport_set_camera);
 NX_GAME_HOOK("viewport_set_camera_of_type", viewport_set_camera);
 NX_GAME_HOOK("viewport_adjusted_camera", viewport_adjusted_camera);
+NX_GAME_HOOK("viewport_draw_camera", viewport_draw_camera);
 
 }  // namespace nx

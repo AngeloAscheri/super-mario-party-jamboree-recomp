@@ -20,6 +20,7 @@
 #include <tuple>
 #include <vector>
 
+#include "nvn_ultrawide.h"
 #include "nvn_vk.h"
 #include "overlay/overlay.h"
 #include "nvn_pipeline.h"
@@ -1220,7 +1221,7 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
         }
         const uint32_t src_w = uint32_t(std::max<int32_t>(1, blit.srcOffsets[1].x - blit.srcOffsets[0].x));
         const uint32_t src_h = uint32_t(std::max<int32_t>(1, blit.srcOffsets[1].y - blit.srcOffsets[0].y));
-        const PresentRect fit = fit_present_rect(src_w, src_h, g_sc_extent);
+        const PresentRect fit = fit_present_rect(uw_shown_width(src_w), src_h, g_sc_extent);
         if (fit.w < g_sc_extent.width || fit.h < g_sc_extent.height) clear_image_black(g_cb, dst);
         blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         blit.dstOffsets[0] = {fit.x, fit.y, 0};

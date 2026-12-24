@@ -8,6 +8,8 @@
 #include <nx/module.h>
 #include <nx/runtime.h>
 
+#include "nvn/nvn_ultrawide.h"
+
 namespace nx {
 
 namespace {
@@ -50,6 +52,7 @@ void LoadModule(CPU& c) {  // (Module* out, const void* nro, void* buffer, size_
         std::lock_guard lk(g_lock);
         g_loaded[module] = info;
     }
+    nvn::uw_module(info->name, true);
     init_module(c, *info);
     c.x[0] = 0;
 }
@@ -70,6 +73,7 @@ void UnloadModule(CPU& c) {  // (Module*)
     }
     if (info->fini_func) call_preserving(c, info->base + info->fini_func);  // runs the module's destructors
     unmap_nro(*info);
+    nvn::uw_module(info->name, false);
     log("%s unloaded", info->name);
     c.x[0] = 0;
 }

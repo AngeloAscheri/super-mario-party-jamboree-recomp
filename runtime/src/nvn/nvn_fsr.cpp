@@ -12,6 +12,7 @@
 #include <cstring>
 #include <map>
 
+#include "nvn_ultrawide.h"
 #include "nvn_vk.h"
 #include "post_spv.h"
 
@@ -253,7 +254,7 @@ VkImageView stored_values_view(GpuImage& src) {
 bool fsr_record(VkCommandBuffer cb, GpuImage& src, GpuImage& dst, VkExtent2D extent, const int32_t* crop) {
     const int mode = effective_mode();
     if (!extent.width || !extent.height) return false;
-    const PresentRect fit = fit_present_rect(src.width, src.height, extent);
+    const PresentRect fit = fit_present_rect(uw_shown_width(src.width), src.height, extent);
     const VkExtent2D out_extent{fit.w, fit.h};
     const bool downscale = src.width > out_extent.width || src.height > out_extent.height;
     // The same size, or bilinear: the plain blit does. Not from an sRGB image: the swapchain is UNORM, and a blit

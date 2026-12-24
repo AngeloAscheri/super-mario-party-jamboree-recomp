@@ -3,6 +3,7 @@
 main 0x560e8   set_dynamic_resolution   # RendererModule: dynamic resolution on or off (bool)
 main 0x862f90  viewport_adjust_camera   # nn::bezel::Viewport: draw with a camera adjusted to the target (bool)
 main 0x8636a8  viewport_adjusted_camera # nn::bezel::Viewport: makes that camera from the game's
+main 0x8624ac  viewport_draw_camera     # nn::bezel::Viewport::GetDrawCamera
 main 0x1cb010  layout_position          # bex::util::LytPosFrom3DPos, by layer number
 main 0x1cb200  layout_position_of_layer # the same, by layer
 main 0x394880  screen_position          # ca::util::ScreenPosFrom3DPos

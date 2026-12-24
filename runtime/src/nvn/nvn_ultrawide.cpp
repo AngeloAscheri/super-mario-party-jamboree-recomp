@@ -1,6 +1,7 @@
 #include "nvn_ultrawide.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -48,6 +49,31 @@ float init_factor() {
 float uw_factor() {
     static const float k = init_factor();
     return k;
+}
+
+namespace {
+std::vector<const char*>& kept_modules() {
+    static std::vector<const char*> v;
+    return v;
+}
+std::atomic<int> g_kept_loaded{0};
+}  // namespace
+
+void uw_keep_169(std::vector<const char*> modules) { kept_modules() = std::move(modules); }
+
+void uw_module(const char* name, bool loaded) {
+    if (!uw_on()) return;
+    for (const char* m : kept_modules())
+        if (!std::strcmp(m, name)) {
+            g_kept_loaded += loaded ? 1 : -1;
+            log("nvn: ultrawide: %s %s", name, loaded ? "is shown in 16:9" : "is over");
+        }
+}
+
+float uw_shown_factor() { return g_kept_loaded.load(std::memory_order_relaxed) > 0 ? 1.0f : uw_factor(); }
+
+uint32_t uw_shown_width(uint32_t w) {
+    return std::max(1u, uint32_t(std::lround(double(w) * uw_shown_factor() / uw_factor())));
 }
 
 uint32_t uw_widen(uint32_t w) {

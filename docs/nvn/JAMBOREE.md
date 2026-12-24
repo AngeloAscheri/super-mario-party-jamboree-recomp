@@ -89,11 +89,14 @@ The cameras and the interface are hooks (`games/jamboree/widescreen.cpp`, `hooks
   follows the world.
 - Films keep their shape, on black.
 
+- Four minigames with a split screen are shown in 16:9, with bars around the picture (`uw_keep_169`): mg0115, mg0122,
+  mg1404 and mg1408. Their interface is laid out over the views (sights, the lines between them, a frame around the
+  player's) and would stay in the middle while the views get wider. While their module is loaded the hooks draw for 16:9
+  across the whole target, and the present shows it in its shape.
+
 Seen in 21:9, 32:9 and 16:10 from the start to a turn of the first board, and the first seconds of all 112 minigames in
-21:9. Not right yet: with a split screen the views are wider but their interface stays in the 16:9 middle, so mg0122's
-sights are not in the middle of its views, mg0115's lines are not between them, and the frames of mg1404 and mg1408 are
-narrower than the view they mark. In 16:10 mg1404's views lose a little at the sides. Some sets end before the screen does and leave black sides (mg0801, mg1001, mg1301,
-mg1304, mg1802). Minigames that work out screen positions themselves are not covered (some modules
+21:9. Some sets end before the screen does and leave black sides (mg0801, mg1001, mg1301, mg1304, mg1802).
+Minigames that work out screen positions themselves are not covered (some modules
 call `Camera::CalculateWorldToViewport`: menu00, menu01, mg0118, mg0802, mg1703), nor is 48:9 tried.
 
 ## Colours in the window
