@@ -80,7 +80,8 @@ The cameras and the interface are hooks (`games/jamboree/widescreen.cpp`, `hooks
 - A Bezel viewport can make the camera it draws with from the game's, for a target of another shape. The game leaves that
   off; it is turned on for cameras with the shape of the screen, perspective and orthographic. The rest have to come out
   untouched: turned on for the lights' cameras too, it gave the shadow maps another shape and the plaza a shadow of its
-  own.
+  own. A viewport the game itself wants adjusted is for the screen too: mg1404 shows a third of a 16:9 camera in each of
+  its three views.
 - So the interface keeps its size, in the middle. Where it follows the world (`LytPosFrom3DPos`, `ScreenPosFrom3DPos`) the
   position is corrected. A picture or window of 1920 units (fades, wipes, menu backgrounds) is stretched, its children not.
 - A texture projected on the layout (the blurred world behind dialogs) is spread over the screen, not over 1920 units.
@@ -88,8 +89,11 @@ The cameras and the interface are hooks (`games/jamboree/widescreen.cpp`, `hooks
   follows the world.
 - Films keep their shape, on black.
 
-Seen in 21:9, 32:9 and 16:10 from the start to a turn of the first board; in 21:9 also Big-Top Quiz and the rules of
-Stone-Eye Bowling, with its split screen. Minigames that work out screen positions themselves are not covered (some modules
+Seen in 21:9, 32:9 and 16:10 from the start to a turn of the first board, and the first seconds of all 112 minigames in
+21:9. Not right yet: with a split screen the views are wider but their interface stays in the 16:9 middle, so mg0122's
+sights are not in the middle of its views, mg0115's lines are not between them, and the frames of mg1404 and mg1408 are
+narrower than the view they mark. In 16:10 mg1404's views lose a little at the sides. Some sets end before the screen does and leave black sides (mg0801, mg1001, mg1301,
+mg1304, mg1802). Minigames that work out screen positions themselves are not covered (some modules
 call `Camera::CalculateWorldToViewport`: menu00, menu01, mg0118, mg0802, mg1703), nor is 48:9 tried.
 
 ## Depth mode

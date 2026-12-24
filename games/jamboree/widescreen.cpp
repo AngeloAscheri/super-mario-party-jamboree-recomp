@@ -46,8 +46,26 @@ float camera_aspect(uint64_t camera) {
     return f32(camera + 0x1d8);
 }
 
+// The viewports the game itself wants adjusted: mg1404 shows a third of a 16:9 camera in each of its three.
+struct Asked {
+    std::mutex lock;
+    std::set<uint64_t> viewports;
+    void set(uint64_t viewport, bool on) {
+        std::lock_guard lk(lock);
+        if (on) viewports.insert(viewport);
+        else viewports.erase(viewport);
+    }
+    bool has(uint64_t viewport) {
+        std::lock_guard lk(lock);
+        return viewports.count(viewport) != 0;
+    }
+} g_asked;
+
 void viewport_adjust_camera(CPU& c, Fn original) {  // (Viewport*, bool)
-    if (nvn::uw_on()) c.x[1] = 1;
+    if (nvn::uw_on()) {
+        g_asked.set(c.x[0], uint32_t(c.x[1]) == 1);  // viewport_set_camera, below, passes 2
+        c.x[1] = 1;
+    }
     original(c);
 }
 
@@ -56,7 +74,7 @@ void viewport_adjust_camera(CPU& c, Fn original) {  // (Viewport*, bool)
 void viewport_set_camera(CPU& c, Fn original) {
     if (nvn::uw_on() && !*reinterpret_cast<uint64_t*>(c.x[0] + 0x148)) {
         const uint64_t viewport = c.x[0], x1 = c.x[1], x2 = c.x[2], lr = c.x[30];
-        c.x[1] = 1;
+        c.x[1] = 2;
         call(c, kModuleBase + kAdjustCamera);
         c.x[0] = viewport, c.x[1] = x1, c.x[2] = x2, c.x[30] = lr;
     }
@@ -68,18 +86,20 @@ void viewport_adjusted_camera(CPU& c, Fn original) {  // (Viewport*, HandlePtr<C
     if (!nvn::uw_on() || !camera) return original(c);
     const float shape = f32(viewport + 0x1a8) / f32(viewport + 0x1ac), aspect = camera_aspect(camera);
     const bool screen = u32(camera + 0x1e0) <= 3 && std::fabs(aspect / (k169 * shape) - 1.0f) < 0.02f;
+    const bool asked = !screen && g_asked.has(viewport);
     static const bool trace = std::getenv("NX_UW_TRACE") != nullptr;
     if (trace) {
         static std::mutex lock;
         static std::set<std::array<float, 5>> seen;
         std::lock_guard lk(lock);
         const float projection = float(u32(camera + 0x1e0));
-        if (seen.insert({f32(viewport + 0x1a8), f32(viewport + 0x1ac), aspect, projection, float(screen)}).second)
-            log("widescreen: viewport %gx%g, camera with projection %g, aspect %g%s", f32(viewport + 0x1a8),
-                f32(viewport + 0x1ac), projection, aspect, screen ? ": widened" : "");
+        if (seen.insert({f32(viewport + 0x1a8), f32(viewport + 0x1ac), aspect, projection, float(screen + 2 * asked)}).second)
+            log("widescreen: viewport %gx%g, camera with projection %g, aspect %g (how %u, for %g)%s", f32(viewport + 0x1a8),
+                f32(viewport + 0x1ac), projection, aspect, u32(viewport + 0x168), f32(viewport + 0x16c),
+                screen ? ": widened" : asked ? ": adjusted by the game" : "");
     }
     // Any other camera, a light's for its shadow map among them, has to come out as it is: for a target of its own shape.
-    f32(viewport + 0x16c) = screen ? k169 * nvn::uw_factor() : aspect / shape;
+    f32(viewport + 0x16c) = screen || asked ? k169 * nvn::uw_factor() : aspect / shape;
     if (screen && u32(viewport + 0x168) == 0) u32(viewport + 0x168) = 2;  // narrower than 16:9: nothing is cut off
     original(c);
 }
