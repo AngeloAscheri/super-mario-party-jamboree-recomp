@@ -280,20 +280,32 @@ bool submit_part(VkCommandBuffer cb, VkFence fence, VkSemaphore wait, VkSemaphor
 
 // As replay_list walks it. A list's own commands are scanned once (a recorded list does not change): the walk over
 // every command of the frame took ~4% of the replay thread on the S23.
-uint32_t count_dispatches(const CmdList& list, int depth) {
+// Counts the commands frame_after_stores is called for: dispatches, and draws with the rasterizer off, which this game
+// makes for what their vertex shader stores (vertex_stores_draw, nvn_draw.cpp). `discard`: that state, across lists.
+uint32_t count_stores(const CmdList& list, bool& discard, int depth) {
+    using Mark = CmdList::Mark;
     auto& l = const_cast<CmdList&>(list);
     if (l.scanned_size != l.cmds.size()) {
-        l.own_dispatches = 0, l.calls.clear();
+        l.marks.clear();
+        auto count = [&](Mark::Kind kind) {
+            if (!l.marks.empty() && l.marks.back().kind == kind) l.marks.back().value++;
+            else l.marks.push_back({kind, 1});
+        };
         for (const Cmd& c : l.cmds) {
-            if (c.op == Cmd::DispatchCompute) l.own_dispatches++;
-            if (c.op == Cmd::CallList) l.calls.push_back(c.a[0]);
+            if (c.op == Cmd::DispatchCompute) count(Mark::Dispatches);
+            else if (c.op == Cmd::DrawArrays || c.op == Cmd::DrawElements) count(Mark::Draws);
+            else if (c.op == Cmd::SetRasterizerDiscard) l.marks.push_back({Mark::Discard, uint64_t(c.n != 0)});
+            else if (c.op == Cmd::CallList) l.marks.push_back({Mark::Call, c.a[0]});
         }
         l.scanned_size = l.cmds.size();
     }
-    uint32_t n = l.own_dispatches;
-    if (depth < 8)
-        for (uint64_t h : l.calls)
-            if (auto called = submit_command_list(h)) n += count_dispatches(*called, depth + 1);
+    uint32_t n = 0;
+    for (const Mark& m : l.marks) {
+        if (m.kind == Mark::Dispatches || (m.kind == Mark::Draws && discard)) n += uint32_t(m.value);
+        else if (m.kind == Mark::Discard) discard = m.value != 0;
+        else if (m.kind == Mark::Call && depth < 8)
+            if (auto called = submit_command_list(m.value)) n += count_stores(*called, discard, depth + 1);
+    }
     return n;
 }
 
@@ -556,8 +568,9 @@ size_t frame_plan_split(const std::vector<std::shared_ptr<CmdList>>& lists) {
     // NX_COMPUTE_SEPARATE's write-backs are not counted by written_bind_count(): such a submit is waited for whole.
     if (!pipelined() || off || !g_current || replay::written_separate()) return SIZE_MAX;
     size_t last = SIZE_MAX;
+    bool discard = replay::rasterizer_discard();
     for (size_t k = 0; k < lists.size(); k++)
-        if (uint32_t n = count_dispatches(*lists[k], 0)) g_plan_dispatches += n, last = k;
+        if (uint32_t n = count_stores(*lists[k], discard, 0)) g_plan_dispatches += n, last = k;
     if (g_early_available && last != SIZE_MAX) g_chunking = true;
     return last;
 }
@@ -594,7 +607,7 @@ VkCommandBuffer frame_chunk(VkCommandBuffer cb, uint64_t draws, bool pass_open) 
     return next_part(*s);
 }
 
-VkCommandBuffer frame_after_dispatch(VkCommandBuffer cb) {
+VkCommandBuffer frame_after_stores(VkCommandBuffer cb) {
     if (!g_plan_dispatches || ++g_seen_dispatches != g_plan_dispatches) return frame_cb(cb);
     return frame_split(cb);
 }

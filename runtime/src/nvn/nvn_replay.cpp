@@ -90,8 +90,11 @@ void replay_list(VkCommandBuffer cb, Targets& st, const CmdList& list, int depth
             case Cmd::ClearBuffer: replay_transfer(cb, c, list); break;  // ends the pass itself if it has to
             default:
                 draw_command(cb, c, list, st);
-                // NX_PIPELINED: after the submit's last dispatch the rest goes into a second command buffer.
-                if (c.op == Cmd::DispatchCompute) cb = frame_after_dispatch(cb);
+                // NX_PIPELINED: after the submit's last command that may store, the rest goes into a second command
+                // buffer.
+                if (c.op == Cmd::DispatchCompute ||
+                    ((c.op == Cmd::DrawArrays || c.op == Cmd::DrawElements) && replay::rasterizer_discard()))
+                    cb = frame_after_stores(cb);
                 break;
         }
     }

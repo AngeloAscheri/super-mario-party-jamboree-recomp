@@ -28,10 +28,10 @@ bool g_started = false;
 
 bool enabled() {
     static const bool on = [] {
-        // Off unless NX_REPLAY_THREAD=1: with the replay a frame behind, the course's render passes multiplied
-        // (1.3 M ended by target changes against 125 k) and it ran slower (docs/nvn/DEBUG.md #40).
+        // Wonder ran slower with it (docs/nvn/DEBUG.md #40) and had it off. This game gains 35 to 80%
+        // (docs/nvn/JAMBOREE.md, "Speed").
         const char* e = std::getenv("NX_REPLAY_THREAD");
-        return e && e[0] == '1';
+        return !(e && e[0] == '0');
     }();
     return on;
 }

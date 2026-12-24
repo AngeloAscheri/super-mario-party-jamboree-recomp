@@ -42,6 +42,7 @@ const uint8_t* guest_bytes_pool(uint64_t gpu, PoolSlice* slice) {
     return host ? reinterpret_cast<const uint8_t*>(host) : nullptr;
 }
 
+bool rasterizer_discard() { return g_state.rasterizer_discard; }
 }  // namespace replay
 
 using namespace replay;

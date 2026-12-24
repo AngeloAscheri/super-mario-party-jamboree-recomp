@@ -573,7 +573,10 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
                     const uint8_t* p;
                     uint64_t size;
                     bool written = storage(s, b, st, p, size);
-                    if (!written && s->stage != ShaderStage::Compute && written_overlaps(p, size)) written_count_bind();
+                    // A draw that may write what a dispatch wrote: the results are not final until it ran.
+                    const bool may_write = b.binding >= 64 || (written_storage_bindings(s) >> b.binding & 1);
+                    if (!written && may_write && s->stage != ShaderStage::Compute && written_overlaps(p, size))
+                        written_count_bind();
                     // At least 64 KB when robustBufferAccess2 is unavailable (Metal does not bound-check); with
                     // robustBufferAccess2, read-only storage bindings only need alignment padding.
                     const uint64_t ssbo_align = vk_robust_ssbo_align();

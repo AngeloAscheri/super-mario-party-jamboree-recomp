@@ -340,11 +340,14 @@ struct CmdList {
     uint64_t epoch = 0;      // the texture epoch when its recording ended (nvn_incarnation.cpp): what its draws name
     std::vector<uint64_t> fences;  // the NVNsyncs it fences (nvnCommandBufferFenceSync, nvn_queue.cpp)
     uint32_t skinned = 0;    // NX_TRACE_SKINLISTS: binds of skinned programs (a vertex input at location 6) in it
-    // count_dispatches' scan of cmds (nvn_frames.cpp, replay thread only): its own DispatchCompute commands and the
-    // handles it calls, valid while cmds has scanned_size entries.
+    // count_stores' scan of cmds (nvn_frames.cpp, replay thread only), valid while cmds has scanned_size entries: in
+    // order, what matters to find the last command whose shader may write storage.
+    struct Mark {
+        enum Kind : uint8_t { Dispatches, Draws, Discard, Call } kind;
+        uint64_t value;  // how many, SetRasterizerDiscard's value, the handle called
+    };
     size_t scanned_size = SIZE_MAX;
-    uint32_t own_dispatches = 0;
-    std::vector<uint64_t> calls;
+    std::vector<Mark> marks;
 };
 // NX_TRACE_SKINLISTS (nvn_cmd.cpp): follows the lists that bind skinned programs, from recording to replay.
 bool skin_lists_on();

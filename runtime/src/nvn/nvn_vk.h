@@ -249,13 +249,13 @@ uint64_t frame_completed();  // the serial of the last retired submit (for free_
 Upload frame_upload_alloc(uint64_t size, uint64_t align);
 VkDescriptorSet frame_descriptor_set(VkDescriptorSetLayout layout);
 // Pipelined: a submit with dispatches is split after the last one; its first part is queued at once and carries the
-// write-backs. frame_plan_split counts the submit's DispatchCompute commands and returns the last top-level list that
-// has one (SIZE_MAX: no split). frame_split ends the first part and returns the command buffer of the rest (once per
-// submit; outside the mode it returns `cb`). frame_after_dispatch is for replay_list, after each DispatchCompute: it
-// splits right after the last one. frame_cb: the command buffer to go on with (after a call that may have split).
+// write-backs. frame_plan_split counts the submit's commands whose shaders may store (dispatches, and draws with the
+// rasterizer off) and returns the last top-level list that has one (SIZE_MAX: no split). frame_split ends the first
+// part and returns the command buffer of the rest (once per submit; outside the mode it returns `cb`).
+// frame_after_stores is for replay_list, after each of those commands: it splits right after the last one. frame_cb: the command buffer to go on with (after a call that may have split).
 size_t frame_plan_split(const std::vector<std::shared_ptr<CmdList>>& lists);
 VkCommandBuffer frame_split(VkCommandBuffer cb);
-VkCommandBuffer frame_after_dispatch(VkCommandBuffer cb);
+VkCommandBuffer frame_after_stores(VkCommandBuffer cb);
 VkCommandBuffer frame_cb(VkCommandBuffer cb);
 // Chunks (nvn_frames.cpp, NX_SUBMIT_CHUNK_DRAWS): for replay_list before each command, with the draws done so far;
 // returns the command buffer to go on with (a new part once enough draws were recorded).
@@ -388,6 +388,7 @@ void gpu_profile_log(uint64_t frames);
 
 namespace replay {
 void dedup_reset();  // nvn_dedup.cpp
+bool rasterizer_discard();       // nvn_draw.cpp: SetRasterizerDiscard's state at this point of the replay
 bool written_separate();         // nvn_written.cpp (nvn_draw_state.h)
 uint64_t written_bind_count();   // nvn_written.cpp: written_bind calls so far (a dispatch bound storage it writes)
 void trace_nan_write_back(const uint8_t* from, const uint8_t* to, uint64_t size);  // nvn_draw_trace.cpp

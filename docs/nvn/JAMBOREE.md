@@ -106,6 +106,17 @@ stencil: the final pass that draws white outlines around marked objects (`6c2138
 last rounds and the cream of mg1807. The runtime gives them a view of the stencil and declares the binding as an
 unsigned integer texture (`reads_stencil`, `nvn_pipeline.h`). With the depth instead, objects turn white or striped.
 
+## Speed
+
+Two waits held the board at 60 to 78 fps on the development machine, with neither the CPU nor the GPU busy for much
+more than half of the time; without them the first board runs at 170 to 240, at the original resolution as well as at 4K
+and in 21:9: the CPU sets the pace.
+
+- **The replay thread** (`nvn_worker.cpp`) is on for this game. `NX_REPLAY_THREAD=0` turns it off.
+- **The split of a submit** comes after its last command that may store, not after its last dispatch: the draws without a
+  rasterizer (above) come later, and their results made every frame wait for the whole of its GPU work
+  (`count_stores`, `nvn_frames.cpp`). The log's `write-backs ... after the whole submit` should stay at 0.
+
 ## Sound
 
 The game uses the SDK's `AudioRenderer`, rendered in process (`hle_audio.cpp`), as Wonder does. Its execution mode is at
