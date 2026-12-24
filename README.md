@@ -4,10 +4,13 @@ A static recompilation of *Super Mario Party Jamboree* (Nintendo Switch) to nati
 translated ahead of time to C++ and built with a normal compiler; a runtime written for this port stands in for the
 console's kernel, services and graphics driver (NVN on Vulkan).
 
-**Status: early.** A whole party on Mega Wiggler's Tree Party, its ten turns with their minigames up to the results, was
-played by scripts at about 60 fps on the development machine (parts of it fast-forwarded), without a crash. So were the
-first turns of Goomba Lagoon and the start of Bowser Kaboom Squad's training. The other boards and modes, and playing with
-a real controller, are untested. There are no downloads.
+**Status: early.** The first Linux version is in [Releases](../../releases). A whole party on Mega Wiggler's Tree Party,
+its ten turns with their minigames up to the results, was played by scripts at about 60 fps on the development machine
+(parts of it fast-forwarded), without a crash. The other six boards start and play their first turn, and all 112
+minigames run, also without a crash. Most of that was checked from still pictures: whole parties on the other boards, the
+other modes, and playing with a real controller are untested.
+
+Beyond the console's picture there are higher internal resolutions, sharper shadows and widescreen (21:9, 32:9, 16:10).
 
 ## No game files here
 
