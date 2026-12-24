@@ -10,9 +10,8 @@ crash. The other six boards start and play their first turn, and all 112 minigam
 that was checked from still pictures: whole parties on the other boards, the other modes, and playing with a real
 controller are untested.
 
-Beyond the console's picture there are higher internal resolutions, sharper shadows, widescreen (21:9, 32:9, 16:10) and,
-in the version under development, more than 60 frames per second at the right speed (20 of the 112 minigames stay at
-60).
+Beyond the console's picture there are higher internal resolutions, sharper shadows, widescreen (21:9, 32:9, 16:10) and
+more than 60 frames per second at the right speed (20 of the 112 minigames stay at 60).
 
 ## No game files here
 
