@@ -15,3 +15,7 @@ main 0x140a36c layout_text_draw          # nn::ui2d::TextBox::DrawSelf
 main 0x13ffaa0 layout_pane_matrix        # nn::ui2d::Pane::LoadMtx, and Window's
 main 0x1411120 layout_window             # nn::ui2d::Window::Calculate
 main 0x13f9f54 layout_texture_projection # nn::ui2d::Material: the matrix of a projected texture
+main 0x2cb940  scene_request_call        # bq::SceneBase::RequestCallScene (test_scenes.cpp, for development)
+main 0x2cb920  scene_request_exchange    # bq::SceneBase::RequestExchangeScene
+main 0x2cb964  scene_request_return      # bq::SceneBase::RequestReturnScene()
+main 0x2cb190  scene_update              # bq::SceneBase::UpdateMain
