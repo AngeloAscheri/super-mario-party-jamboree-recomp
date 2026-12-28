@@ -56,7 +56,15 @@ namespace {
 
 constexpr uint32_t kMaxSlots = 8;
 constexpr uint32_t kMaxParts = 8;  // command buffers per submit: chunks, the split, the last part
-constexpr uint64_t kFenceTimeout = 2'000'000'000ull;  // a frame's work takes milliseconds; longer is a hung shader
+// A frame's work takes milliseconds; longer than 2 s is a hung shader. NX_GPU_TIMEOUT=<s>: for a software renderer.
+uint64_t fence_timeout() {
+    static const uint64_t ns = [] {
+        const char* e = std::getenv("NX_GPU_TIMEOUT");
+        const int s = e ? std::atoi(e) : 0;
+        return uint64_t(s > 0 ? s : 2) * 1'000'000'000ull;
+    }();
+    return ns;
+}
 
 struct Slot {
     VkCommandPool pool = VK_NULL_HANDLE;  // its own (the parts reset together), unless NX_CB_RESET=1
@@ -119,6 +127,18 @@ VkBuffer g_ring = VK_NULL_HANDLE;
 uint8_t* g_ring_ptr = nullptr;
 uint64_t g_ring_size = 0, g_head = 0, g_tail = 0, g_begin = 0;
 
+// Where a submit's data goes when it alone fills the ring. Wrapping over its own first data changed draws that were
+// recorded but not run yet: indirect arguments among them, and the GPU hung (Paratroopa flight, pp01). Kept for later
+// submits: a scene that needs them needs them every frame.
+struct Spill {
+    VkBuffer buffer = VK_NULL_HANDLE;
+    uint8_t* ptr = nullptr;
+    uint64_t size = 0, used = 0;
+    uint64_t serial = 0;  // the last submit with data here
+};
+std::vector<Spill> g_spill;
+constexpr uint64_t kSpillSize = 64ull << 20;
+
 // Images of destroyed textures, with the serial of the last submit that may still use them.
 std::mutex g_grave_lock;
 std::vector<std::pair<uint64_t, std::shared_ptr<GpuImage>>> g_grave;
@@ -151,8 +171,8 @@ constexpr uint64_t kReusableImageCacheBudget = 256ull << 20;  // keep at most 25
 void wait_fences(const VkFence* fences, uint32_t n) {
     if (!n) return;
     uint64_t t0 = plat::monotonic_ns();
-    VkResult r = p_vkWaitForFences(vk_device(), n, fences, VK_TRUE, kFenceTimeout);
-    if (r == VK_TIMEOUT) gpu_hung("a submit did not finish in 2 s");
+    VkResult r = p_vkWaitForFences(vk_device(), n, fences, VK_TRUE, fence_timeout());
+    if (r == VK_TIMEOUT) gpu_hung("a submit did not finish in time");
     if (r == VK_ERROR_DEVICE_LOST) gpu_hung("vkWaitForFences");
     if (r != VK_SUCCESS) log("nvn/vk: vkWaitForFences failed (%d)", int(r));
     g_times.fence_ns += plat::monotonic_ns() - t0;
@@ -714,12 +734,53 @@ void frame_log(uint64_t frames) {
     g_stats = {};
 }
 
+// Room outside the ring for the submit being recorded; no buffer when there is no memory for it.
+static Upload spill_alloc(uint64_t size, uint64_t align) {
+    const uint64_t serial = g_submitted + 1;
+    for (Spill& b : g_spill) {
+        if (b.serial != serial) {
+            if (b.serial > g_completed) continue;  // the GPU may still read it
+            b.used = 0;
+        }
+        const uint64_t at = (b.used + align - 1) & ~(align - 1);
+        if (at + size > b.size) continue;
+        b.used = at + size, b.serial = serial;
+        return {b.buffer, at, b.ptr + at};
+    }
+    VkDevice d = vk_device();
+    Spill b;
+    b.size = std::max(size, kSpillSize);
+    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bi.size = b.size;
+    bi.usage = kUploadUsage;
+    if (p_vkCreateBuffer(d, &bi, nullptr, &b.buffer) != VK_SUCCESS) return {};
+    VkMemoryRequirements req{};
+    p_vkGetBufferMemoryRequirements(d, b.buffer, &req);
+    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = upload_memory_type(req.memoryTypeBits);
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    void* p = nullptr;
+    if (p_vkAllocateMemory(d, &ai, nullptr, &memory) != VK_SUCCESS || p_vkBindBufferMemory(d, b.buffer, memory, 0) ||
+        p_vkMapMemory(d, memory, 0, VK_WHOLE_SIZE, 0, &p) != VK_SUCCESS) {
+        p_vkDestroyBuffer(d, b.buffer, nullptr);
+        if (memory) p_vkFreeMemory(d, memory, nullptr);
+        return {};
+    }
+    b.ptr = static_cast<uint8_t*>(p), b.used = size, b.serial = serial;
+    g_spill.push_back(b);
+    log("nvn/vk: the upload ring is full (%llu bytes in this submit): extra buffer %zu, %llu MB",
+        (unsigned long long)(g_head - g_begin), g_spill.size(), (unsigned long long)(b.size >> 20));
+    return {b.buffer, 0, b.ptr};
+}
+
 Upload frame_upload_alloc(uint64_t size, uint64_t align) {
     uint64_t at = (g_head + align - 1) & ~(align - 1);
     if (at % g_ring_size + size > g_ring_size) at += g_ring_size - at % g_ring_size;  // never split: the next lap
     while (at + size > g_tail + g_ring_size)  // the oldest submits' data is still read: wait for them
         if (!retire_oldest()) {
-            // The submit's parts queued so far may still read its data: wait for them first.
+            if (Upload u = spill_alloc(size, align); u.buffer) return u;
+            // No memory left. The submit's parts queued so far may still read its data: wait for them first.
             if (g_current && g_current->waited < g_current->part) {
                 VkFence fences[kMaxParts];
                 wait_fences(fences, queued_fences(*g_current, g_current->part, fences));

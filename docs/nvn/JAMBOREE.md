@@ -164,3 +164,13 @@ another offset than in Wonder's SDK, so it is read from the SDK's own getter. A 
 - NVN calls seen and not implemented: `SetConservativeRasterEnable` (only ever called with 0 so far).
 - `ClearTexture` of a part of a texture, of some channels or of a depth texture is logged and skipped; the game has only
   cleared whole colour targets.
+
+## Submits larger than the upload ring
+
+The first frame of Paratroopa flight (`pp01`) uploads a 128 MB texture in the middle of a submit. The upload ring has
+256 MB, and what did not fit wrapped over the submit's own first data, recorded but not run yet, the arguments of
+indirect draws among them: the GPU hung and the driver reset it, desktop included. Now what does not fit goes to extra
+buffers (`spill_alloc`, nvn_frames.cpp), logged as `the upload ring is full`.
+
+To look at a scene that hangs the GPU, run it on lavapipe: `VK_DRIVER_FILES=<lvp_icd json> NX_GPU_TIMEOUT=25`, with
+`NX_ASYNC_PIPELINES=0` so that no draw is left out while its pipeline compiles.
