@@ -1,6 +1,7 @@
 // Scripted input for unattended runs: NX_INPUT_SCRIPT="<seconds>:<button>:<hold seconds>;..." presses buttons at
 // fixed times after the first pad read, e.g. "70:A:0.2;74:A:0.2;80:RIGHT:5" (buttons: A B X Y L R ZL ZR PLUS MINUS
-// LEFT RIGHT UP DOWN; the directions also push the left stick). Added on top of the real pad and keyboard.
+// LEFT RIGHT UP DOWN; the directions also push the left stick. RS_LEFT RS_RIGHT RS_UP RS_DOWN: the right stick).
+// Added on top of the real pad and keyboard.
 //
 // NX_INPUT_SCRIPT=@<file>: the presses are taken from what is appended to the file while the game runs, their seconds
 // counted from when each piece is read (`echo "0:A:0.2;1:DOWN:0.2" >> file`): driving a run by hand, from a shell.
@@ -26,20 +27,22 @@ namespace {
 struct Press {
     double at = 0, hold = 0;
     uint64_t bits = 0;
-    int lx = 0, ly = 0;
+    int lx = 0, ly = 0, rx = 0, ry = 0;
 };
 
 std::vector<Press> parse(const char* s) {
     struct Name {
         const char* name;
         uint64_t bits;
-        int lx, ly;
+        int lx, ly, rx = 0, ry = 0;
     };
     static const Name names[] = {
         {"A", kA, 0, 0},          {"B", kB, 0, 0},          {"X", kX, 0, 0},          {"Y", kY, 0, 0},
         {"L", kL, 0, 0},          {"R", kR, 0, 0},          {"ZL", kZL, 0, 0},        {"ZR", kZR, 0, 0},
         {"PLUS", kPlus, 0, 0},    {"MINUS", kMinus, 0, 0},  {"LEFT", kLeft, -kStickMax, 0},
         {"RIGHT", kRight, kStickMax, 0}, {"UP", kUp, 0, kStickMax}, {"DOWN", kDown, 0, -kStickMax},
+        {"RS_LEFT", 0, 0, 0, -kStickMax, 0}, {"RS_RIGHT", 0, 0, 0, kStickMax, 0},
+        {"RS_UP", 0, 0, 0, 0, kStickMax},    {"RS_DOWN", 0, 0, 0, 0, -kStickMax},
     };
     std::vector<Press> v;
     std::string all = s;
@@ -56,8 +59,8 @@ std::vector<Press> parse(const char* s) {
         p.hold = std::atof(item.substr(b + 1).c_str());
         std::string button = item.substr(a + 1, b - a - 1);
         for (const Name& n : names)
-            if (button == n.name) p.bits = n.bits, p.lx = n.lx, p.ly = n.ly;
-        if (p.bits) v.push_back(p);
+            if (button == n.name) p.bits = n.bits, p.lx = n.lx, p.ly = n.ly, p.rx = n.rx, p.ry = n.ry;
+        if (p.bits || p.rx || p.ry) v.push_back(p);
     }
     return v;
 }
@@ -180,6 +183,8 @@ void input_script(PadState& p) {
             p.buttons |= s.bits;
             if (s.lx) p.lx = s.lx;
             if (s.ly) p.ly = s.ly;
+            if (s.rx) p.rx = s.rx;
+            if (s.ry) p.ry = s.ry;
         }
 }
 
